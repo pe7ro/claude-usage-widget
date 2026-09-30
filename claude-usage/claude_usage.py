@@ -347,6 +347,13 @@ def agent_view(entry: dict) -> dict:
     }
 
 
+def had_prompt(status: dict) -> bool:
+    """Whether the session has had a prompt yet. A fresh one, e.g. just after /clear, hasn't."""
+    return bool(status.get("prompt_id")) \
+        or (num(as_dict(status.get("cost")).get("total_api_duration_ms")) or 0) > 0 \
+        or (num(as_dict(status.get("context_window")).get("total_input_tokens")) or 0) > 0
+
+
 def agents_by_session(entries: list) -> dict[str, dict]:
     """agent_view per session id. Should an id be listed twice, the open entry wins, then the
     one started last."""
@@ -425,6 +432,10 @@ def session_view(session_id: str, rec: dict, now: float, agents: dict[str, dict]
         written = num(rec.get("written_at")) or 0.0
         if agent is NOT_LISTED and now - written > LISTING_GRACE:
             agent = dict(NOT_LISTED, live=False)  # closed without a SessionEnd, e.g. its terminal
+        elif agent["activity"] == "needs_input" and agent["waiting_for"] is None and not had_prompt(status):
+            # A background session "blocked" on its first prompt, as it is after /clear, is ready
+            # for it. An open prompt (waiting_for) needs you even in a fresh session.
+            agent = dict(agent, activity="ready")
     if ended_at is not None or agent["live"] is False:
         state = "ended"
     elif now - last > IDLE_AFTER:
@@ -543,7 +554,8 @@ def limit_text(limit: dict | None, now: float) -> str:
 
 def session_state_text(s: dict, now: float) -> str:
     if s["state"] == "ended":
-        return f"closed {fmt_duration(now - s['ended_at'])} ago" if s["ended_at"] is not None else "closed"
+        word = "cleared" if s["end_reason"] == "clear" else "closed"
+        return f"{word} {fmt_duration(now - s['ended_at'])} ago" if s["ended_at"] is not None else word
     if s["activity"] == "working":
         return "working"
     if s["activity"] == "needs_input":

@@ -7,6 +7,8 @@ import QtQuick.Controls as QQC2
 import org.kde.plasma.components as PlasmaComponents
 import org.kde.kirigami as Kirigami
 
+import "format.js" as Fmt
+
 ColumnLayout {
     id: full
 
@@ -17,6 +19,8 @@ ColumnLayout {
     property real criticalAt: 90
     property bool showActivity: true
     property bool showClosed: true
+    property var seen: ({})  // Fmt.seenKey of each session marked seen
+    signal seenToggled(string key)
 
     readonly property var limits: report && report.limits ? report.limits : ({})
     readonly property var allSessions: report && report.sessions ? report.sessions : []
@@ -108,6 +112,8 @@ ColumnLayout {
                 warnAt: full.warnAt
                 criticalAt: full.criticalAt
                 showActivity: full.showActivity
+                seen: !!full.seen[Fmt.seenKey(modelData)]
+                onToggled: key => full.seenToggled(key)
             }
         }
     }

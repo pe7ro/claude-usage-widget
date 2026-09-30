@@ -27,15 +27,38 @@ PlasmoidItem {
 
     property var report: null
     property string error: ""
+    // Sessions that need you and were clicked in the popup, as Fmt.seenKey: they no longer count
+    // until they need you again. Kept in memory only.
+    property var seen: ({})
     property real now: Date.now() / 1000
 
     readonly property var fiveHour: report && report.limits ? report.limits.five_hour : null
-    readonly property int needsYou: showActivity ? Fmt.needsYouCount(report) : 0
+    readonly property int needsYou: showActivity ? Fmt.needsYouCount(report, seen) : 0
     // The executable engine runs this through a shell. Plasma's own PATH may lack ~/.local/bin,
     // where claude-usage/install.sh puts the command.
     readonly property string command: 'PATH="$HOME/.local/bin:$PATH" claude-usage report --json'
     // The report layout this widget reads; claude_usage.py bumps it only for incompatible changes.
     readonly property int reportVersion: 1
+
+    function toggleSeen(key) {
+        var next = Object.assign({}, seen)  // a new object, so the bindings on `seen` update
+        if (next[key])
+            delete next[key]
+        else
+            next[key] = true
+        seen = next
+    }
+
+    // Forgets sessions that no longer need you, or need you again for something new.
+    function forgetStaleSeen() {
+        var keep = {}
+        Fmt.needingYou(report, null).forEach(function (s) {
+            var key = Fmt.seenKey(s)
+            if (seen[key])
+                keep[key] = true
+        })
+        seen = keep
+    }
 
     function refresh() {
         now = Date.now() / 1000
@@ -70,6 +93,7 @@ PlasmoidItem {
             }
             root.report = report
             root.error = ""
+            root.forgetStaleSeen()
         }
     }
 
@@ -84,7 +108,7 @@ PlasmoidItem {
     onExpandedChanged: if (expanded) refresh()
 
     toolTipMainText: "Claude plan usage"
-    toolTipSubText: Fmt.tooltip(report, now, error, showActivity)
+    toolTipSubText: Fmt.tooltip(report, now, error, showActivity, seen)
 
     compactRepresentation: CompactView {
         limit: root.fiveHour
@@ -105,5 +129,7 @@ PlasmoidItem {
         criticalAt: root.criticalAt
         showActivity: root.showActivity
         showClosed: root.showClosed
+        seen: root.seen
+        onSeenToggled: key => root.toggleSeen(key)
     }
 }

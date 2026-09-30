@@ -38,6 +38,11 @@ Tests: each case with a temp state dir, like the existing `test_listing_and_prun
   snapshot. They could be counted and named per session.
 - **Checked only on a background session:** that a lone background shell keeps a session
   `busy`. Check an interactive session too.
+- **Clicking a session could bring up its terminal**, or run `claude attach <id>` for a
+  background one. Today a click only marks it seen. There's no reliable way yet to find the
+  terminal window of a session's `pid`.
+- **Seen marks are kept in memory only**, so they are lost when plasmashell restarts. They could
+  go into the applet's config, keyed the same way (`Fmt.seenKey`).
 - **The Windows tray** doesn't show the states yet. A session closed without `SessionEnd` shows
   there as `ended` without a time.
 

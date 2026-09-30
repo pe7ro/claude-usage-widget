@@ -19,8 +19,8 @@ MouseArea {
     property bool failed: false
     property real warnAt: 70
     property real criticalAt: 90
-    property bool dotEnabled: false  // the setting: room for the dot is kept even while it's hidden
-    property int needsYou: 0  // sessions waiting for the user
+    property bool dotEnabled: false  // the setting: room for the badge is kept even while it's hidden
+    property int needsYou: 0  // sessions waiting for the user, less those marked seen
     signal activated()
 
     readonly property bool vertical: Plasmoid.formFactor === PlasmaCore.Types.Vertical
@@ -30,9 +30,11 @@ MouseArea {
     // Font sizes follow the panel's thickness; in a vertical panel, its width.
     readonly property int topSize: Math.max(9, Math.round(vertical ? width / 3.2 : height * 0.5))
     readonly property int bottomSize: Math.max(8, Math.round(vertical ? width / 5 : height * 0.3))
-    readonly property int dotSize: Math.max(5, Math.round(bottomSize * 0.55))
-    // In a horizontal panel the dot gets a strip of its own, so it never covers "100%".
-    readonly property int dotRoom: dotEnabled && !vertical ? dotSize : 0
+    readonly property int badgeSize: Math.max(11, Math.round(bottomSize * 1.1))
+    // In a horizontal panel the badge gets a strip of its own, so it never covers "100%". Only
+    // "9+" is wider, and reaches into the text's margin.
+    readonly property int dotRoom: dotEnabled && !vertical ? badgeSize : 0
+    readonly property color badgeColor: Kirigami.Theme.neutralTextColor
 
     // As wide as the widest text it will ever show, so the panel doesn't shift as digits change.
     readonly property real contentWidth: Math.ceil(Math.max(topWidest.width, bottomWidest.width,
@@ -50,16 +52,28 @@ MouseArea {
     TextMetrics { id: topWidest; font: top.font; text: "100%" }
     TextMetrics { id: bottomWidest; font: bottom.font; text: "4h 59m" }
 
-    // While a session needs you: a dot in the top-right corner.
+    // While sessions need you: a badge with how many, in the top-right corner.
     Rectangle {
         visible: compact.dotEnabled && compact.needsYou > 0
-        width: compact.dotSize
-        height: width
-        radius: width / 2
+        height: compact.badgeSize
+        width: Math.max(height, badgeText.implicitWidth + Math.round(height * 0.4))
+        radius: height / 2
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.margins: Math.round(Kirigami.Units.smallSpacing / 2)
-        color: Kirigami.Theme.neutralTextColor
+        color: compact.badgeColor
+
+        Text {
+            id: badgeText
+            anchors.centerIn: parent
+            text: Fmt.badgeText(compact.needsYou)
+            font.pixelSize: Math.round(compact.badgeSize * 0.72)
+            font.bold: true
+            font.features: ({ "tnum": 1 })
+            // Whichever of black and white stands out on the color scheme's amber.
+            color: 0.299 * compact.badgeColor.r + 0.587 * compact.badgeColor.g + 0.114 * compact.badgeColor.b > 0.5
+                   ? "black" : "white"
+        }
     }
 
     ColumnLayout {

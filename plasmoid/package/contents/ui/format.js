@@ -105,7 +105,7 @@ function limitSummary(name, limit, now) {
     return text
 }
 
-function tooltip(report, now, error, showActivity) {
+function tooltip(report, now, error, showActivity, seen) {
     if (error)
         return "Error: " + error
     var limits = report && report.limits ? report.limits : {}
@@ -113,7 +113,7 @@ function tooltip(report, now, error, showActivity) {
     if (limits.five_hour && !isReset(limits.five_hour, now))
         lines.push("as of " + when(limits.five_hour.as_of, now))
     if (showActivity)
-        needingYou(report).forEach(function (s) {
+        needingYou(report, seen).forEach(function (s) {
             lines.push("Needs you: " + s.title + (s.waiting_for ? " (" + s.waiting_for + ")" : ""))
         })
     return lines.join("\n")
@@ -162,16 +162,18 @@ function dimmed(session, showActivity) {
     return session.state !== "active"
 }
 
-function sessionState(session, now, showActivity) {
-    if (session.state === "ended")
+function sessionState(session, now, showActivity, seen) {
+    if (session.state === "ended") {
+        var word = session.end_reason === "clear" ? "cleared" : "closed"
         return session.ended_at !== null && session.ended_at !== undefined
-               ? "closed " + ago(session.ended_at, now) : "closed"
+               ? word + " " + ago(session.ended_at, now) : word
+    }
     var age = ago(session.last_response_at, now)
     var activity = showActivity ? session.activity : null
     if (activity === "working")
         return "working"
     if (activity === "needs_input")
-        return "needs you"
+        return seen ? "needs you · seen" : "needs you"
     if (activity === "ready")
         return "ready · " + age
     return session.state === "idle" ? "idle · " + age : age
@@ -194,13 +196,27 @@ function needsYouLine(session) {
     return waitingForText[why] || "Waiting for: " + why
 }
 
-function needingYou(report) {
-    var sessions = report && report.sessions ? report.sessions : []
-    return sessions.filter(function (s) { return s.state !== "ended" && s.activity === "needs_input" })
+// Identifies one wait: a session that needs you again after a new response, or for another
+// reason, gets a new key and counts again even if the last wait was marked seen.
+function seenKey(session) {
+    return session.session_id + "|" + session.last_response_at + "|" + (session.waiting_for || "")
 }
 
-function needsYouCount(report) {
-    return needingYou(report).length
+// The sessions that need you, less those marked seen (`seen`: seenKey -> true, or null).
+function needingYou(report, seen) {
+    var sessions = report && report.sessions ? report.sessions : []
+    return sessions.filter(function (s) {
+        return s.state !== "ended" && s.activity === "needs_input" && !(seen && seen[seenKey(s)])
+    })
+}
+
+function needsYouCount(report, seen) {
+    return needingYou(report, seen).length
+}
+
+// The panel badge: 1 to 9, then "9+".
+function badgeText(count) {
+    return count > 9 ? "9+" : String(count)
 }
 
 function sessionDetail(session) {

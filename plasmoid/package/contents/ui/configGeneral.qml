@@ -28,7 +28,7 @@ KCM.SimpleKCM {
         QQC2.CheckBox {
             id: panelIndicator
             Kirigami.FormData.label: "Panel:"
-            text: "Show a dot while a session needs you"
+            text: "Show how many sessions need you"
             enabled: showActivity.checked
         }
     }

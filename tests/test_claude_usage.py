@@ -334,6 +334,20 @@ class Live(Base):
         (s,) = cu.build_report(NOW + 20, self.listing(agent(FULL["session_id"], pid=11, status="busy")))["sessions"]
         self.assertEqual((s["state"], s["live"], s["activity"]), ("ended", False, None))
 
+    def test_a_fresh_blocked_session_is_ready(self):
+        # A background session just /clear'ed reads "blocked" until its first prompt.
+        cu.record_status(FULL, NOW)   # has had a prompt
+        cu.record_status(EARLY, NOW)  # hasn't
+        blocked = dict(kind="background", state="blocked", pid=1, status="idle")
+        sessions = {s["session_id"]: s for s in cu.build_report(NOW + 10, self.listing(
+            agent(FULL["session_id"], **blocked), agent(EARLY["session_id"], **blocked)))["sessions"]}
+        self.assertEqual(sessions[FULL["session_id"]]["activity"], "needs_input")
+        self.assertEqual(sessions[EARLY["session_id"]]["activity"], "ready")
+        (s,) = [s for s in cu.build_report(NOW + 10, self.listing(
+            agent(EARLY["session_id"], **dict(blocked, status="waiting", waitingFor="dialog open"))))["sessions"]
+                if s["session_id"] == EARLY["session_id"]]
+        self.assertEqual((s["activity"], s["waiting_for"]), ("needs_input", "dialog open"))
+
     def test_without_the_list_nothing_changes(self):
         cu.record_status(FULL, NOW)
         report = cu.build_report(NOW, lambda: (None, "the claude command was not found"))
@@ -354,6 +368,10 @@ class Live(Base):
         self.assertIn(" needs you (input needed) ", lines["n-session"])
         self.assertIn(" ready 4m ago ", lines["r-session"])
         self.assertIn(" closed ", lines["c-session"])
+
+        cu.mark_ended({"session_id": "r", "reason": "clear"}, NOW + 60)
+        text = cu.report_text(cu.build_report(NOW + 120, self.listing()))
+        self.assertIn(" cleared 1m ago ", [line for line in text.splitlines() if "r-session" in line][0])
 
     def test_fetch_agents(self):
         self.fake_claude("assert sys.argv[1:] == ['agents', '--json'], sys.argv\n"

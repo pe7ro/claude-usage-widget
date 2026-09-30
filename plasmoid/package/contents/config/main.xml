@@ -18,7 +18,7 @@ The widget's settings (right-click > Configure Claude Usage).
       <default>true</default>
     </entry>
     <entry name="panelIndicator" type="Bool">
-      <label>Show a dot in the panel while a session needs you</label>
+      <label>Show in the panel how many sessions need you</label>
       <default>true</default>
     </entry>
   </group>

@@ -114,7 +114,8 @@ example-app                  Opus       810k free of 1M (81%)      ready 2m ago 
 api-server                   Sonnet     640k free of 1M (64%)      needs you (permission prompt)   ~/work/api-server
 ```
 
-The state is `working`, `needs you (...)`, `ready 2m ago` or `closed 5m ago`. When `claude agents
+The state is `working`, `needs you (...)`, `ready 2m ago`, `closed 5m ago` or `cleared 5m ago`
+(ended by `/clear`). When `claude agents
 --json` can't be run, it is `active` or `idle` by the time of the last response, as before, and
 the report says why.
 
@@ -164,8 +165,8 @@ The front matter at the top is for the memory form. It does no harm in the other
 
 - **Panel**: the 5-hour limit, the percentage large over the time left until it resets
   (`34%` over `2h 13m`). Amber from 70 %, red from 90 %. `—` over `reset` once the window has
-  reset, `—` over `no data` before the first reading. An amber dot in the corner while a session
-  needs you. The tooltip names them.
+  reset, `—` over `no data` before the first reading. An amber badge in the corner counts the
+  sessions that need you (`9+` beyond nine). The tooltip names them.
 - **Popup**: the 5-hour and 7-day limits (and a spend limit, if you have one) with reset times,
   then every open Claude Code session and every other one from the last 24 hours: title, model,
   the share of its context in use (large, amber and red like the limits), what's free
@@ -174,12 +175,14 @@ The front matter at the top is for the memory form. It does no harm in the other
   - blue: working;
   - amber: needs you, with the reason on a line of its own ("Waiting for your permission");
   - green: ready for your next prompt;
-  - grey: closed.
+  - grey: closed, or `cleared` when `/clear` started a new session in its place.
 
-  The row says the same in words. Drag the popup's edge to resize it; Plasma remembers the size,
+  The row says the same in words. Click a session that needs you to mark it *seen*: it stops
+  counting in the badge and the tooltip until it needs you again, after a new response or for
+  another reason. Click again to undo. Seen marks last until plasmashell restarts. Drag the popup's edge to resize it; Plasma remembers the size,
   but never taller than what there is to show.
 - **Settings** (right-click > *Configure Claude Usage*): show the session states or not, list
-  closed sessions or not, and the panel dot. All on by default.
+  closed sessions or not, and the panel badge. All on by default.
 
 ![The popup: both plan limits, then five sessions: one needs you, two are working, one is ready, one is closed](docs/popup.png)
 
@@ -252,6 +255,9 @@ GNOME's Argos extension. Neither is built.
   "Session states unavailable" and falls back to active / idle.
 - A finished background session reads *ready* until Claude Code's supervisor stops its process,
   about an hour after it was last attached, and *closed* after that.
+- Claude Code lists a background session that is waiting for its first prompt, as one is right
+  after `/clear`, as *blocked*. Until that first prompt, the report shows it as *ready*. It
+  shows it as *needs you* only when a prompt or dialog is actually open.
 - A session seen for the first time takes its last-activity time from the modification time of
   its transcript file (`transcript_path` in the status line JSON). Only the time is read, never
   the contents.
@@ -275,7 +281,7 @@ plasmoid/install.sh, uninstall.sh             part 2
 plasmoid/package/metadata.json                KPackage metadata (Plasma/Applet)
 plasmoid/package/contents/config/             settings: main.xml (entries), config.qml (pages)
 plasmoid/package/contents/ui/main.qml         polling, tooltip, the two representations
-plasmoid/package/contents/ui/CompactView.qml  panel text and dot
+plasmoid/package/contents/ui/CompactView.qml  panel text and badge
 plasmoid/package/contents/ui/FullView.qml     popup; LimitRow.qml / SessionRow.qml are its rows
 plasmoid/package/contents/ui/Bar.qml          the bars, drawn so their color can change
 plasmoid/package/contents/ui/configGeneral.qml  the settings page
