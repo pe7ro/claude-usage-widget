@@ -2,8 +2,8 @@
 # SPDX-FileCopyrightText: 2026 pe7ro
 # SPDX-License-Identifier: MIT
 #
-# Remove the Plasma widget. The claude-usage command and its Claude Code settings stay; remove
-# them with ../claude-usage/uninstall.sh.
+# Remove the Plasma widget. The Claude and Codex helpers stay; remove them with their respective
+# uninstall.sh scripts. Claude Code settings also stay until claude-usage/uninstall.sh runs.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

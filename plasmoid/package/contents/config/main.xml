@@ -21,5 +21,17 @@ The widget's settings (right-click > Configure Claude Usage).
       <label>Show in the panel how many sessions need you</label>
       <default>true</default>
     </entry>
+    <entry name="showClaude" type="Bool">
+      <label>Show Claude Code limits and sessions</label>
+      <default>true</default>
+    </entry>
+    <entry name="showCodex" type="Bool">
+      <label>Show Codex plan limits when available</label>
+      <default>true</default>
+    </entry>
+    <entry name="panelSource" type="String">
+      <label>Service shown in the panel</label>
+      <default>claude</default>
+    </entry>
   </group>
 </kcfg>

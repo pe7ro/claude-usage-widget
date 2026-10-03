@@ -37,6 +37,10 @@ if ! PATH="$HOME/.local/bin:$PATH" command -v claude-usage >/dev/null; then
     echo "  $(dirname "$here")/claude-usage/install.sh"
     echo
 fi
+if ! PATH="$HOME/.local/bin:$PATH" command -v codex-usage >/dev/null; then
+    echo "Optional Codex limits: run $(dirname "$here")/codex-usage/install.sh after signing in to Codex."
+    echo
+fi
 if [ "$upgraded" = 1 ]; then
     echo "Upgraded. A widget already in the panel keeps the old code until plasmashell restarts:"
     echo "  systemctl --user restart plasma-plasmashell"

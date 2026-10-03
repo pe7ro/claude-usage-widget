@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: MIT
 <#
 .SYNOPSIS
-Claude Usage in the Windows notification area: the 5-hour plan limit on the icon, both limits and
-every recent Claude Code session in its menu.
+Claude and optional Codex plan usage in the Windows notification area. The icon shows the
+selected service's 5-hour limit; the menu shows enabled services and Claude sessions.
 
 .DESCRIPTION
-Shows what `claude_usage.py report --json` reports, so install that first (README, part 1). It asks
-for a report every PollSeconds; the figures themselves only change when a Claude Code session gets
-a response. Windows PowerShell 5.1 or later, no modules.
+Reads `claude_usage.py report --json` and, when installed, `codex_usage.py report --json`.
+Claude is polled every PollSeconds; Codex about every two minutes. Windows PowerShell 5.1 or
+later, no modules.
 
 Not yet tested on Windows. -Print runs everything except the tray icon, and works anywhere.
 
@@ -23,6 +23,7 @@ param(
     [string]$Script = (Join-Path $env:LOCALAPPDATA 'claude-usage\claude_usage.py'),
     # How to run it: py if the Python launcher is installed, else python.
     [string]$Python = '',
+    [string]$CodexScript = (Join-Path $env:LOCALAPPDATA 'claude-usage\codex_usage.py'),
     [int]$PollSeconds = 30,
     # Print what the icon, tooltip and menu would show, once, and exit.
     [switch]$Print
@@ -33,6 +34,28 @@ $WarnAt = 70
 $CriticalAt = 90
 # The report layout this script reads; claude_usage.py bumps it only for incompatible changes.
 $ReportVersion = 1
+$SettingsPath = Join-Path $env:LOCALAPPDATA 'claude-usage\tray-settings.json'
+
+function Read-Settings {
+    $settings = [pscustomobject]@{ ShowClaude = $true; ShowCodex = $true; IconSource = 'claude' }
+    if (Test-Path -LiteralPath $SettingsPath) {
+        try {
+            $saved = Get-Content -LiteralPath $SettingsPath -Raw | ConvertFrom-Json
+            if ($null -ne $saved.ShowClaude) { $settings.ShowClaude = [bool]$saved.ShowClaude }
+            if ($null -ne $saved.ShowCodex) { $settings.ShowCodex = [bool]$saved.ShowCodex }
+            if ($saved.IconSource -in @('claude', 'codex')) { $settings.IconSource = $saved.IconSource }
+        } catch { }
+    }
+    return $settings
+}
+
+function Save-Settings {
+    $folder = Split-Path -Parent $SettingsPath
+    if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
+    $script:settings | ConvertTo-Json -Compress | Set-Content -LiteralPath $SettingsPath -Encoding UTF8
+}
+
+$script:settings = Read-Settings
 
 # Kept ASCII: Windows PowerShell 5.1 reads a script without a BOM in the ANSI code page.
 $Dot = " $([char]0x00B7) "
@@ -70,6 +93,20 @@ function Get-Report {
     if ($report.version -ne $ReportVersion) {
         return @{ Report = $null; Error = "claude-usage reports version $($report.version), this script reads ${ReportVersion}: upgrade both" }
     }
+    return @{ Report = $report; Error = '' }
+}
+
+function Get-CodexReport {
+    if (-not (Test-Path -LiteralPath $CodexScript)) {
+        return @{ Report = $null; Error = 'codex_usage.py helper is not installed' }
+    }
+    try { $lines = & $Python $CodexScript report --json 2>&1 | ForEach-Object { "$_" } }
+    catch { return @{ Report = $null; Error = "cannot run ${Python}: $($_.Exception.Message)" } }
+    if ($LASTEXITCODE -ne 0) { return @{ Report = $null; Error = "Codex helper exited with ${LASTEXITCODE}: $($lines -join ' ')" } }
+    try { $report = ($lines -join "`n") | ConvertFrom-Json }
+    catch { return @{ Report = $null; Error = 'unreadable Codex report' } }
+    if ($report.version -ne 1) { return @{ Report = $null; Error = 'incompatible codex-usage report' } }
+    if (-not $report.available) { return @{ Report = $null; Error = [string]$report.error } }
     return @{ Report = $report; Error = '' }
 }
 
@@ -188,7 +225,7 @@ function Format-SessionTip($S) {
 }
 
 # Everything the tray shows, from one report: @{ Badge; Level; Tooltip; Items = @(@{ Text; Tip } or '-') }
-function Get-View($Report, [string]$ErrorText, [double]$Now) {
+function Get-View($Report, [string]$ErrorText, $CodexReport, [string]$CodexError, $Settings, [double]$Now) {
     $limits = $null
     if ($null -ne $Report) { $limits = $Report.limits }
     $five = $null
@@ -196,40 +233,75 @@ function Get-View($Report, [string]$ErrorText, [double]$Now) {
     $spend = $null
     if ($null -ne $limits) { $five = $limits.five_hour; $seven = $limits.seven_day; $spend = $limits.spend_limit }
 
-    # The icon shows the 5-hour limit, like the panel widget; the tooltip both.
-    if ($ErrorText) {
+    $codexLimits = $null
+    if ($null -ne $CodexReport) { $codexLimits = $CodexReport.limits }
+    $codexFive = $null; $codexSeven = $null
+    if ($null -ne $codexLimits) { $codexFive = $codexLimits.five_hour; $codexSeven = $codexLimits.seven_day }
+    $selected = $Settings.IconSource
+    $selectedEnabled = if ($selected -eq 'codex') { $Settings.ShowCodex } else { $Settings.ShowClaude }
+    $selectedFive = if ($selected -eq 'codex') { $codexFive } else { $five }
+    $selectedSeven = if ($selected -eq 'codex') { $codexSeven } else { $seven }
+    $selectedError = if ($selected -eq 'codex') { $CodexError } else { $ErrorText }
+    $stale = $selected -eq 'codex' -and $null -ne $CodexReport -and [bool]$CodexError
+
+    if (-not $selectedEnabled) {
+        $badge = $Dash; $level = 'none'
+    } elseif ($stale) {
+        $badge = if ($null -ne $selectedFive -and -not (Test-Reset $selectedFive $Now)) { [string](Round-Half-Up $selectedFive.used_percentage) } else { $Dash }
+        $level = 'none'
+    } elseif ($selectedError -and $selected -eq 'claude') {
         $badge = '!'; $level = 'critical'
-    } elseif ($null -eq $five -or (Test-Reset $five $Now)) {
+    } elseif ($null -eq $selectedFive -or (Test-Reset $selectedFive $Now)) {
         $badge = $Dash; $level = 'none'
     } else {
-        $badge = [string](Round-Half-Up $five.used_percentage)
-        $level = Get-Level $five.used_percentage
+        $badge = [string](Round-Half-Up $selectedFive.used_percentage)
+        $level = Get-Level $selectedFive.used_percentage
     }
-    $parts = @((Format-Short '5h' $five $Now), (Format-Short '7d' $seven $Now)) | Where-Object { $_ }
-    if ($ErrorText) { $tooltip = 'Claude usage: error, see the menu' }
-    elseif (@($parts).Count -eq 0) { $tooltip = 'Claude usage: no reading yet' }
-    else { $tooltip = 'Claude ' + (@($parts) -join $Dot) }
+    $name = if ($selected -eq 'codex') { 'Codex' } else { 'Claude' }
+    $parts = @((Format-Short '5h' $selectedFive $Now), (Format-Short '7d' $selectedSeven $Now)) | Where-Object { $_ }
+    if (-not $selectedEnabled) { $tooltip = "$name disabled; open the menu" }
+    elseif ($stale) { $tooltip = "$name stale: " + (@($parts) -join $Dot) }
+    elseif ($selectedError) { $tooltip = "${name}: $selectedError" }
+    elseif (@($parts).Count -eq 0) { $tooltip = "${name}: no reading yet" }
+    else { $tooltip = $name + ' ' + (@($parts) -join $Dot) }
 
     $items = @()
-    if ($ErrorText) { $items += @{ Text = "Error: $ErrorText"; Tip = '' }; $items += '-' }
-    $items += @{ Text = (Format-Limit '5 hours' $five $Now); Tip = '' }
-    $items += @{ Text = (Format-Limit '7 days' $seven $Now); Tip = '' }
-    if ($null -ne $spend) { $items += @{ Text = (Format-Limit 'Spend limit' $spend $Now); Tip = '' } }
-    $items += '-'
-    $sessions = @()
-    if ($null -ne $Report -and $null -ne $Report.sessions) { $sessions = @($Report.sessions) }
-    if ($sessions.Count -eq 0) { $items += @{ Text = 'No Claude Code session seen in the last 24 hours'; Tip = '' } }
-    foreach ($s in $sessions) { $items += @{ Text = (Format-Session $s $Now); Tip = (Format-SessionTip $s) } }
+    if ($Settings.ShowClaude) {
+        $items += @{ Text = 'Claude Code plan limits'; Tip = '' }
+        if ($ErrorText) { $items += @{ Text = "Claude: $ErrorText"; Tip = '' } }
+        $items += @{ Text = (Format-Limit '5 hours' $five $Now); Tip = '' }
+        $items += @{ Text = (Format-Limit '7 days' $seven $Now); Tip = '' }
+        if ($null -ne $spend) { $items += @{ Text = (Format-Limit 'Spend limit' $spend $Now); Tip = '' } }
+        $items += '-'
+    }
+    if ($Settings.ShowCodex -and ($null -ne $CodexReport -or $selected -eq 'codex')) {
+        $items += @{ Text = 'Codex plan limits'; Tip = '' }
+        if ($CodexError) { $items += @{ Text = "Codex: $CodexError"; Tip = '' } }
+        foreach ($line in @((Format-Limit '5 hours' $codexFive $Now), (Format-Limit '7 days' $codexSeven $Now))) {
+            $items += @{ Text = $(if ($CodexError -and $null -ne $CodexReport) { "stale${Dot}$line" } else { $line });
+                         Tip = ''; Stale = [bool]($CodexError -and $null -ne $CodexReport) }
+        }
+        $items += '-'
+    }
+    if ($Settings.ShowClaude) {
+        $items += @{ Text = 'Claude Code sessions'; Tip = '' }
+        $sessions = @()
+        if ($null -ne $Report -and $null -ne $Report.sessions) { $sessions = @($Report.sessions) }
+        if ($sessions.Count -eq 0) { $items += @{ Text = 'No Claude Code session seen in the last 24 hours'; Tip = '' } }
+        foreach ($s in $sessions) { $items += @{ Text = (Format-Session $s $Now); Tip = (Format-SessionTip $s) } }
+    }
+    if (-not $Settings.ShowClaude -and -not $Settings.ShowCodex) { $items += @{ Text = 'No service enabled'; Tip = '' } }
 
     # NotifyIcon.Text takes at most 63 characters on .NET Framework.
     if ($tooltip.Length -gt 63) { $tooltip = $tooltip.Substring(0, 63) }
-    return @{ Badge = $badge; Level = $level; Tooltip = $tooltip; Items = $items }
+    return @{ Badge = $badge; Level = $level; Tooltip = $tooltip; Items = $items; IconSource = $selected }
 }
 
 if ($Print) {
     $now = Get-Now
-    $result = Get-Report
-    $view = Get-View $result.Report $result.Error $now
+    $result = if ($settings.ShowClaude) { Get-Report } else { @{ Report = $null; Error = '' } }
+    $codex = if ($settings.ShowCodex) { Get-CodexReport } else { @{ Report = $null; Error = '' } }
+    $view = Get-View $result.Report $result.Error $codex.Report $codex.Error $settings $now
     "icon:    $($view.Badge) ($($view.Level))"
     "tooltip: $($view.Tooltip)"
     foreach ($item in $view.Items) {
@@ -252,8 +324,8 @@ Add-Type -Namespace ClaudeUsage -Name Native -MemberDefinition @'
 '@
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
-# The percentage on a square coloured by level; white text reads on light and dark taskbars.
-function New-BadgeIcon([string]$Text, [string]$Level) {
+# The percentage on a coloured square (Claude) or circle (Codex).
+function New-BadgeIcon([string]$Text, [string]$Level, [string]$Source) {
     $size = [System.Windows.Forms.SystemInformation]::SmallIconSize
     $bmp = New-Object System.Drawing.Bitmap $size.Width, $size.Height
     $g = [System.Drawing.Graphics]::FromImage($bmp)
@@ -266,7 +338,8 @@ function New-BadgeIcon([string]$Text, [string]$Level) {
         default    { $color = [System.Drawing.Color]::FromArgb(110, 110, 110) }
     }
     $brush = New-Object System.Drawing.SolidBrush $color
-    $g.FillRectangle($brush, 0, 0, $size.Width, $size.Height)
+    if ($Source -eq 'codex') { $g.FillEllipse($brush, 0, 0, $size.Width, $size.Height) }
+    else { $g.FillRectangle($brush, 0, 0, $size.Width, $size.Height) }
     $px = $size.Height * 0.62
     if ($Text.Length -ge 3) { $px = $size.Height * 0.46 }
     $font = New-Object System.Drawing.Font('Segoe UI', [single]$px, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
@@ -288,17 +361,26 @@ $notify = New-Object System.Windows.Forms.NotifyIcon
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $menu.ShowItemToolTips = $true
 $notify.ContextMenuStrip = $menu
+$script:codexLast = $null
+$script:codexError = ''
+$script:lastCodexPoll = 0
 
 function Update-Tray {
     try {
         $now = Get-Now
-        $result = Get-Report
-        $view = Get-View $result.Report $result.Error $now
+        $result = if ($settings.ShowClaude) { Get-Report } else { @{ Report = $null; Error = '' } }
+        if ($settings.ShowCodex -and ($now - $script:lastCodexPoll -ge 120)) {
+            $script:lastCodexPoll = $now
+            $codex = Get-CodexReport
+            if ($null -ne $codex.Report) { $script:codexLast = $codex.Report }
+            $script:codexError = $codex.Error
+        }
+        $view = Get-View $result.Report $result.Error $script:codexLast $script:codexError $settings $now
     } catch {
-        $view = Get-View $null "$($_.Exception.Message)" (Get-Now)
+        $view = Get-View $null "$($_.Exception.Message)" $script:codexLast $script:codexError $settings (Get-Now)
     }
     $old = $notify.Icon
-    $notify.Icon = New-BadgeIcon $view.Badge $view.Level
+    $notify.Icon = New-BadgeIcon $view.Badge $view.Level $view.IconSource
     if ($null -ne $old) { $old.Dispose() }
     $notify.Text = $view.Tooltip
 
@@ -307,11 +389,61 @@ function Update-Tray {
         if ($item -eq '-') { [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator)); continue }
         $entry = New-Object System.Windows.Forms.ToolStripMenuItem($item.Text)
         if ($item.Tip) { $entry.ToolTipText = $item.Tip }
+        if ($item.Stale) { $entry.ForeColor = [System.Drawing.Color]::Gray }
         [void]$menu.Items.Add($entry)
     }
     [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+    $claudeToggle = New-Object System.Windows.Forms.ToolStripMenuItem('Show Claude Code')
+    $claudeToggle.Checked = $settings.ShowClaude
+    $claudeToggle.add_Click({
+        $script:settings.ShowClaude = -not $script:settings.ShowClaude
+        Save-Settings
+        Update-Tray
+    })
+    [void]$menu.Items.Add($claudeToggle)
+    $codexToggle = New-Object System.Windows.Forms.ToolStripMenuItem('Show Codex')
+    $codexToggle.Checked = $settings.ShowCodex
+    $codexToggle.add_Click({
+        $script:settings.ShowCodex = -not $script:settings.ShowCodex
+        $script:lastCodexPoll = 0
+        Save-Settings
+        Update-Tray
+    })
+    [void]$menu.Items.Add($codexToggle)
+    $sourceMenu = New-Object System.Windows.Forms.ToolStripMenuItem('Icon shows')
+    foreach ($choice in @('claude', 'codex')) {
+        $label = if ($choice -eq 'claude') { 'Claude' } else { 'Codex' }
+        $entry = New-Object System.Windows.Forms.ToolStripMenuItem($label)
+        $entry.Tag = $choice
+        $entry.Checked = $settings.IconSource -eq $choice
+        $entry.add_Click({
+            param($sender, $e)
+            $script:settings.IconSource = [string]$sender.Tag
+            Save-Settings
+            Update-Tray
+        })
+        [void]$sourceMenu.DropDownItems.Add($entry)
+    }
+    [void]$menu.Items.Add($sourceMenu)
+    $testClaude = New-Object System.Windows.Forms.ToolStripMenuItem('Test Claude availability')
+    $testClaude.add_Click({
+        $check = Get-Report
+        $message = if ($check.Error) { $check.Error }
+                   elseif ($null -ne $check.Report.limits.five_hour) { 'Ready' }
+                   else { 'Helper ready; limits appear after a Claude Code response' }
+        [void][System.Windows.Forms.MessageBox]::Show($message, 'Claude availability')
+    })
+    [void]$menu.Items.Add($testClaude)
+    $testCodex = New-Object System.Windows.Forms.ToolStripMenuItem('Test Codex availability')
+    $testCodex.add_Click({
+        $check = Get-CodexReport
+        $message = if ($check.Error) { $check.Error } else { 'Signed in; Codex limits are ready' }
+        [void][System.Windows.Forms.MessageBox]::Show($message, 'Codex availability')
+    })
+    [void]$menu.Items.Add($testCodex)
+    [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
     $refresh = New-Object System.Windows.Forms.ToolStripMenuItem('Refresh')
-    $refresh.add_Click({ Update-Tray })
+    $refresh.add_Click({ $script:lastCodexPoll = 0; Update-Tray })
     [void]$menu.Items.Add($refresh)
     $quit = New-Object System.Windows.Forms.ToolStripMenuItem('Quit')
     $quit.add_Click({

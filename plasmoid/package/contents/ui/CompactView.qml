@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 pe7ro
 // SPDX-License-Identifier: MIT
 // The panel part: the 5-hour usage large, the time left until it resets small beneath it,
-// stacked the way the digital clock stacks time over date.
+// stacked the way the digital clock stacks time over date. With Codex in use it also names the
+// service: on the bottom line in a horizontal panel, on a line of its own in a vertical one.
 import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
@@ -17,6 +18,10 @@ MouseArea {
     property var limit: null
     property real now: 0
     property bool failed: false
+    property bool stale: false
+    property string service: "Claude"
+    property bool showService: false  // only with Codex in use: Claude alone looks as it always has
+    property string unavailableText: ""
     property real warnAt: 70
     property real criticalAt: 90
     property bool dotEnabled: false  // the setting: room for the badge is kept even while it's hidden
@@ -25,7 +30,9 @@ MouseArea {
 
     readonly property bool vertical: Plasmoid.formFactor === PlasmaCore.Types.Vertical
     readonly property var lines: failed ? ({ top: "!", bottom: "error" }) : Fmt.compactLines(limit, now)
-    readonly property string level: failed ? "critical" : Fmt.level(limit, now, warnAt, criticalAt)
+    readonly property string level: stale ? "none" : failed ? "critical" : Fmt.level(limit, now, warnAt, criticalAt)
+    readonly property string status: stale ? "stale" : unavailableText ? unavailableText : lines.bottom
+    readonly property string servicePrefix: showService && !vertical ? service + " · " : ""
 
     // Font sizes follow the panel's thickness; in a vertical panel, its width.
     readonly property int topSize: Math.max(9, Math.round(vertical ? width / 3.2 : height * 0.5))
@@ -50,7 +57,7 @@ MouseArea {
     onClicked: activated()
 
     TextMetrics { id: topWidest; font: top.font; text: "100%" }
-    TextMetrics { id: bottomWidest; font: bottom.font; text: "4h 59m" }
+    TextMetrics { id: bottomWidest; font: bottom.font; text: compact.servicePrefix + "4h 59m" }
 
     // While sessions need you: a badge with how many, in the top-right corner.
     Rectangle {
@@ -102,9 +109,28 @@ MouseArea {
         PlasmaComponents.Label {
             id: bottom
             Layout.alignment: Qt.AlignHCenter
-            text: compact.lines.bottom
+            // A vertical panel's width is fixed: a word like "unavailable" shrinks to fit it.
+            Layout.maximumWidth: compact.vertical ? compact.width - Kirigami.Units.smallSpacing : -1
+            fontSizeMode: compact.vertical ? Text.HorizontalFit : Text.FixedSize
+            minimumPixelSize: 6
+            text: compact.servicePrefix + compact.status
             font.pixelSize: compact.bottomSize
             font.features: ({ "tnum": 1 })
+            lineHeightMode: Text.FixedHeight
+            lineHeight: Math.round(compact.bottomSize * 1.1)
+            topPadding: 0
+            bottomPadding: 0
+            opacity: 0.75
+        }
+
+        PlasmaComponents.Label {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.maximumWidth: bottom.Layout.maximumWidth
+            visible: compact.showService && compact.vertical
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: 6
+            text: compact.service
+            font.pixelSize: compact.bottomSize
             lineHeightMode: Text.FixedHeight
             lineHeight: Math.round(compact.bottomSize * 1.1)
             topPadding: 0

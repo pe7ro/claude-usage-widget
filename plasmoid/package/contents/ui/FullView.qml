@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 pe7ro
 // SPDX-License-Identifier: MIT
-// The popup: the plan limits, then every Claude Code session seen lately.
+// The popup: the Codex plan limits (when in use), Claude Code's, then every Claude Code session
+// seen lately.
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
@@ -13,6 +14,10 @@ ColumnLayout {
     id: full
 
     property var report: null
+    property var codexReport: null
+    property string codexError: ""
+    property bool codexSectionVisible: false
+    property bool claudeSectionVisible: true
     property real now: 0
     property string error: ""
     property real warnAt: 70
@@ -23,6 +28,9 @@ ColumnLayout {
     signal seenToggled(string key)
 
     readonly property var limits: report && report.limits ? report.limits : ({})
+    readonly property var codexLimits: codexReport && codexReport.limits ? codexReport.limits : ({})
+    // The last reading is kept when a refresh fails; with none yet there's nothing to call stale.
+    readonly property bool codexStale: codexReport !== null && codexError !== ""
     readonly property var allSessions: report && report.sessions ? report.sessions : []
     readonly property var sessions: showClosed ? allSessions : allSessions.filter(s => s.state !== "ended")
     // Missing altogether from a claude-usage older than the session states: then nothing to say.
@@ -41,10 +49,52 @@ ColumnLayout {
     spacing: Kirigami.Units.smallSpacing
 
     SectionHeading {
-        text: "Plan limits"
+        visible: full.codexSectionVisible
+        text: "Codex plan limits"
     }
 
     LimitRow {
+        visible: full.codexSectionVisible
+        Layout.fillWidth: true
+        Layout.topMargin: Kirigami.Units.smallSpacing
+        label: "5 hours"
+        limit: full.codexLimits.five_hour || null
+        now: full.now
+        warnAt: full.warnAt
+        criticalAt: full.criticalAt
+        stale: full.codexStale
+    }
+
+    LimitRow {
+        visible: full.codexSectionVisible
+        Layout.fillWidth: true
+        Layout.topMargin: Kirigami.Units.smallSpacing
+        label: "7 days"
+        limit: full.codexLimits.seven_day || null
+        now: full.now
+        warnAt: full.warnAt
+        criticalAt: full.criticalAt
+        stale: full.codexStale
+    }
+
+    PlasmaComponents.Label {
+        Layout.fillWidth: true
+        visible: full.codexSectionVisible && full.codexError !== ""
+        text: "Codex: " + full.codexError
+        font: Kirigami.Theme.smallFont
+        wrapMode: Text.WordWrap
+        opacity: 0.7
+    }
+
+    SectionHeading {
+        visible: full.claudeSectionVisible
+        // Below the Codex section, if it's there; otherwise at the top.
+        Layout.topMargin: full.codexSectionVisible ? Kirigami.Units.largeSpacing : 0
+        text: "Claude Code plan limits"
+    }
+
+    LimitRow {
+        visible: full.claudeSectionVisible
         Layout.fillWidth: true
         Layout.topMargin: Kirigami.Units.smallSpacing
         label: "5 hours"
@@ -55,6 +105,7 @@ ColumnLayout {
     }
 
     LimitRow {
+        visible: full.claudeSectionVisible
         Layout.fillWidth: true
         Layout.topMargin: Kirigami.Units.smallSpacing
         label: "7 days"
@@ -67,7 +118,7 @@ ColumnLayout {
     LimitRow {
         Layout.fillWidth: true
         Layout.topMargin: Kirigami.Units.smallSpacing
-        visible: !!full.limits.spend_limit
+        visible: full.claudeSectionVisible && !!full.limits.spend_limit
         label: "Spend limit"
         limit: full.limits.spend_limit || null
         now: full.now
@@ -76,13 +127,14 @@ ColumnLayout {
     }
 
     SectionHeading {
+        visible: full.claudeSectionVisible
         Layout.topMargin: Kirigami.Units.largeSpacing
         text: "Sessions"
     }
 
     PlasmaComponents.Label {
         Layout.fillWidth: true
-        visible: full.liveError !== ""
+        visible: full.claudeSectionVisible && full.liveError !== ""
         text: "Session states unavailable: " + full.liveError
         font: Kirigami.Theme.smallFont
         wrapMode: Text.WordWrap
@@ -94,7 +146,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.topMargin: Kirigami.Units.smallSpacing
         Layout.preferredHeight: Math.min(list.contentHeight, Kirigami.Units.gridUnit * 26)
-        visible: full.sessions.length > 0
+        visible: full.claudeSectionVisible && full.sessions.length > 0
 
         ListView {
             id: list
@@ -120,7 +172,7 @@ ColumnLayout {
 
     PlasmaComponents.Label {
         Layout.fillWidth: true
-        visible: full.sessions.length === 0
+        visible: full.claudeSectionVisible && full.sessions.length === 0
         text: full.allSessions.length > 0 ? "No open Claude Code session. Closed ones are hidden in the settings."
                                           : "No Claude Code session seen in the last 24 hours."
         wrapMode: Text.WordWrap
@@ -129,10 +181,18 @@ ColumnLayout {
 
     PlasmaComponents.Label {
         Layout.fillWidth: true
-        visible: full.error !== ""
-        text: "Error: " + full.error
+        visible: full.claudeSectionVisible && full.error !== ""
+        text: "Claude: " + full.error
         color: Kirigami.Theme.negativeTextColor
         wrapMode: Text.WordWrap
+    }
+
+    PlasmaComponents.Label {
+        Layout.fillWidth: true
+        visible: !full.claudeSectionVisible && !full.codexSectionVisible
+        text: "No service enabled or available. Open widget settings to choose a service."
+        wrapMode: Text.WordWrap
+        opacity: 0.7
     }
 
     // Takes any height left over, should the popup still be taller, so the rows stay together.
@@ -143,7 +203,10 @@ ColumnLayout {
     PlasmaComponents.Label {
         Layout.fillWidth: true
         Layout.topMargin: Kirigami.Units.largeSpacing
-        text: "Limits and context update whenever a Claude Code session gets a response, session states every 30 s. Plan limits need a claude.ai Pro or Max login."
+        text: [full.claudeSectionVisible ? "Claude limits and context update whenever a Claude Code session gets a response, session states every 30 s. Plan limits need a claude.ai Pro or Max login." : "",
+               full.codexSectionVisible ? "Codex limits update about every 2 minutes and whenever this opens." : "",
+               "Reset times are local."].filter(t => t !== "").join(" ")
+        visible: full.claudeSectionVisible || full.codexSectionVisible
         font: Kirigami.Theme.smallFont
         wrapMode: Text.WordWrap
         opacity: 0.6

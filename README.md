@@ -1,18 +1,40 @@
 # Claude Usage
 
-Your Claude Code plan limits (5-hour and weekly), every session's free context, and whether each
-session is working, needs you or is ready for your next prompt, visible outside the session: in a terminal, to another Claude session that paces its work by them, in the KDE
-Plasma panel, or in the Windows notification area.
+Your Claude Code and optional Codex plan limits (5-hour and weekly), every Claude Code session's
+free context, and whether each session is working, needs you or is ready for your next prompt,
+visible outside the session: in a terminal, to another Claude session that paces its work by
+them, in the KDE Plasma panel, or in the Windows notification area.
 
-It comes in two parts:
+It comes in three parts:
 
 1. **The `claude-usage` command**, one standard-library Python script for Linux, macOS and
    Windows. Claude Code runs it as its status line command, and it keeps the figures in files.
    `claude-usage` prints them, and `claude-usage report --json` hands them to scripts and widgets.
 2. **Widgets** that show those figures: a KDE Plasma 6 panel widget, and a Windows tray icon
    (not yet tested on Windows).
+3. **The optional `codex-usage` command**, a standard-library Python helper that reads the
+   signed-in Codex account's plan limits through the local Codex CLI app-server.
 
-The widgets need part 1. Part 1 needs nothing else.
+Claude display needs part 1. The widgets can show Codex alone when the optional helper is
+installed and Claude is disabled in their settings. Part 1 needs nothing else.
+
+### Optional Codex limits
+
+Install the Codex CLI and sign in to an account with Codex plan limits. On Linux or macOS, run
+`bash codex-usage/install.sh`; this copies `codex-usage` to `~/.local/bin`. On Windows, copy
+`codex-usage/codex_usage.py` to `%LOCALAPPDATA%\claude-usage\codex_usage.py` alongside the Claude
+script. Run `codex-usage report --json` (or `py codex_usage.py report --json` on Windows) to
+check availability. `CODEX_USAGE_CODEX` can name a Codex executable outside PATH.
+To remove the helper on Linux or macOS, run `bash codex-usage/uninstall.sh`. On Windows, remove
+the copied `codex_usage.py` file. Neither action signs out of Codex or removes the widgets.
+
+The helper starts `codex app-server` on local stdio for each read, completes its handshake,
+asks for `account/rateLimits/read`, and exits. It never starts a model turn, reads auth files,
+or prints credentials. Its JSON report is separate from `claude-usage report --json`: version 1
+contains `available`, `status`, `error`, and `limits.five_hour` / `limits.seven_day`. Each available
+window has `used_percentage`, `resets_at`, `as_of`, and `expired`. A missing window is `null`.
+The [Codex app-server protocol](https://learn.chatgpt.com/docs/app-server) is experimental, so
+an updated CLI may require a helper update.
 
 ## How it gets the numbers
 
@@ -163,13 +185,16 @@ The front matter at the top is for the memory form. It does no harm in the other
 
 ## Part 2: the KDE Plasma widget
 
-- **Panel**: the 5-hour limit, the percentage large over the time left until it resets
-  (`34%` over `2h 13m`). Amber from 70 %, red from 90 %. `—` over `reset` once the window has
-  reset, `—` over `no data` before the first reading. An amber badge in the corner counts the
+- **Panel**: the selected service's 5-hour limit, the percentage large over the time left until
+  it resets (`34%` over `2h 13m`). Amber from 70 %, red from 90 %. `—` over `reset` once the
+  window has reset, `—` over `no data` before the first reading. With Codex in use, the bottom
+  line also names the service (`Codex · 2h 13m`, or `Codex · stale` after a failed refresh); in
+  a vertical panel the name gets a line of its own. An amber badge in the corner counts the
   sessions that need you (`9+` beyond nine). The tooltip names them.
-- **Popup**: the 5-hour and 7-day limits (and a spend limit, if you have one) with reset times,
-  then every open Claude Code session and every other one from the last 24 hours: title, model,
-  the share of its context in use (large, amber and red like the limits), what's free
+- **Popup**: the Codex 5-hour and 7-day limits, when in use, then Claude Code's (plus a spend
+  limit, if you have one) with reset times, then every open Claude Code session and every other
+  one from the last 24 hours: title, model, the share of its context in use (large, amber and
+  red like the limits), what's free
   (`840k free of 1M`), API-equivalent cost, working directory. Sessions that need you come
   first. The color of a session's context bar says what it is doing:
   - blue: working;
@@ -179,10 +204,14 @@ The front matter at the top is for the memory form. It does no harm in the other
 
   The row says the same in words. Click a session that needs you to mark it *seen*: it stops
   counting in the badge and the tooltip until it needs you again, after a new response or for
-  another reason. Click again to undo. Seen marks last until plasmashell restarts. Drag the popup's edge to resize it; Plasma remembers the size,
-  but never taller than what there is to show.
-- **Settings** (right-click > *Configure Claude Usage*): show the session states or not, list
-  closed sessions or not, and the panel badge. All on by default.
+  another reason. Click again to undo. Seen marks last until plasmashell restarts. Drag the
+  popup's edge to resize it; Plasma remembers the size, but never taller than what there is to
+  show.
+- **Settings** (right-click > *Configure Claude Usage*): enable Claude and Codex separately,
+  choose the panel figure (Claude by default), test each service's availability, show session
+  states or not, list closed sessions or not, and control the panel badge. Both services are
+  enabled by default, but an unsigned-in or missing Codex is hidden until selected. A failed
+  Codex refresh keeps the last reading in muted gray and marks it stale.
 
 ![The popup: both plan limits, then five sessions: one needs you, two are working, one is ready, one is closed](docs/popup.png)
 
@@ -199,14 +228,20 @@ widget that's already in the panel runs the old QML until `systemctl --user rest
 plasma-plasmashell`. The widget runs `claude-usage report --json` every 30 s, from
 `~/.local/bin` or anywhere on the PATH, and says so when it can't find it.
 `plasmoid/uninstall.sh` removes the widget and nothing else.
+When Codex is enabled, the widget asks `codex-usage report --json` about every 2 minutes and
+whenever the popup opens. Install the optional helper before selecting Codex for the panel figure.
 
 ## Windows tray icon (untested)
 
-`windows/claude-usage-tray.ps1` shows the 5-hour percentage as a coloured square in the
-notification area: blue, amber from 70 %, red from 90 %, `—` once the window has reset or before
-the first reading, `!` on an error. The tooltip has both limits. A left or right click opens a
-menu with the limits and every session; hovering a session shows its folder and cost. It runs in
-Windows PowerShell 5.1, which comes with Windows 10 and 11, and needs nothing beyond part 1.
+`windows/claude-usage-tray.ps1` shows the selected service's 5-hour percentage as a coloured icon
+in the notification area: blue, amber from 70 %, red from 90 %, `—` once the window has reset or
+before the first reading, `!` on a Claude error. Claude uses a square; Codex uses a circle. The
+tooltip names the selected service. A left or right click opens a menu with labeled limits from
+both services and the Claude sessions; hovering a session shows its folder and cost. The menu can
+enable either service, select and save the icon source, and test availability. Codex refreshes
+about every 2 minutes. A failed refresh shows the last Codex reading as stale with a gray icon.
+It runs in Windows PowerShell 5.1, which comes with Windows 10 and 11, and needs nothing beyond
+part 1.
 
 ```powershell
 # a quick check: prints what the icon, tooltip and menu would show
@@ -218,10 +253,12 @@ target `powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -F
 "C:\path\to\claude-usage-tray.ps1"`. Windows 11 puts new tray icons in the overflow: drag it onto
 the taskbar, or turn it on under Settings > Personalization > Taskbar > Other system tray icons.
 Options: `-Script` (default `%LOCALAPPDATA%\claude-usage\claude_usage.py`), `-Python` (default
-`py`, else `python`), `-PollSeconds` (30).
+`py`, else `python`), `-PollSeconds` (30), `-CodexScript` (default
+`%LOCALAPPDATA%\claude-usage\codex_usage.py`).
 
 It has only run on Linux, in PowerShell 7 with `-Print`. That checks the parsing, the error
-messages and every piece of text; the tray icon itself has not run on Windows yet. It doesn't
+messages and every piece of text; the tray icon itself has not run on Windows yet, and the Codex
+parts haven't run even with `-Print`. It doesn't
 show the session states (working, needs you, ready) yet. A session closed without `SessionEnd`
 shows as `ended`, without a time.
 
@@ -268,6 +305,7 @@ GNOME's Argos extension. Neither is built.
 
 ```bash
 python3 -m unittest discover -s tests   # the Python side, against temp dirs only
+bash codex-usage/install.sh && codex-usage report --json   # optional Codex limits
 plasmoid/install.sh && plasmawindowed io.github.pe7ro.claudeusage
 journalctl --user -b | grep -i claudeusage   # QML errors when it runs in the panel
 pwsh -File windows/claude-usage-tray.ps1 -Print -Python python3 -Script claude-usage/claude_usage.py
@@ -277,6 +315,8 @@ pwsh -File windows/claude-usage-tray.ps1 -Print -Python python3 -Script claude-u
 claude-usage/claude_usage.py                  status line writer, hook, report, settings merge
 claude-usage/install.sh, uninstall.sh         part 1 on Linux and macOS
 claude-usage/memory-template.md               for Claude sessions: watch the limits
+codex-usage/codex_usage.py                    optional Codex app-server rate-limit reader
+codex-usage/install.sh, uninstall.sh          install or remove the optional helper
 plasmoid/install.sh, uninstall.sh             part 2
 plasmoid/package/metadata.json                KPackage metadata (Plasma/Applet)
 plasmoid/package/contents/config/             settings: main.xml (entries), config.qml (pages)

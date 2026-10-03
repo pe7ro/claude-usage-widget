@@ -2,6 +2,12 @@
 
 Open ideas and known gaps, roughly in order of how much they matter.
 
+## Check Codex widgets on desktops
+
+Check the Codex parts on real desktops: the popup and the panel on Plasma 6 (a vertical panel
+too), and the tray icon and menu on Windows, where the tray's Codex parts haven't run at all, not
+even with `-Print`. On Windows, also check that the helper finds an npm-installed `codex.cmd`.
+
 ## Clean up the session files more reliably
 
 Each Claude Code session has a file in `~/.local/state/claude-usage/sessions/`

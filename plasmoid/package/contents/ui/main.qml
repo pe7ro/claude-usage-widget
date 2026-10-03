@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 pe7ro
 // SPDX-License-Identifier: MIT
-// Claude Usage: the Claude Code 5-hour plan limit in the panel, everything else in the popup.
+// Claude Usage: the Claude Code (or Codex) 5-hour plan limit in the panel, everything else in
+// the popup.
 //
 // The numbers come from the `claude-usage` command (installed separately, see the README),
-// which Claude Code runs as its status line command; this file only asks it for a report every
-// pollMs and renders it.
+// which Claude Code runs as its status line command, and from the optional `codex-usage`
+// command; this file only asks them for a report every pollMs (codexPollMs) and renders them.
 import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
@@ -18,27 +19,42 @@ PlasmoidItem {
     // The data only changes when a Claude Code session gets a response, so polling faster buys
     // nothing; the countdowns are recomputed from the clock on the same tick.
     readonly property int pollMs: 30 * 1000
+    readonly property int codexPollMs: 120 * 1000
     readonly property real warnAt: 70
     readonly property real criticalAt: 90
     // The settings, ../config/main.xml
     readonly property bool showActivity: Plasmoid.configuration.showActivity
     readonly property bool showClosed: Plasmoid.configuration.showClosed
     readonly property bool panelIndicator: Plasmoid.configuration.panelIndicator
+    readonly property bool showClaude: Plasmoid.configuration.showClaude
+    readonly property bool showCodex: Plasmoid.configuration.showCodex
+    readonly property string panelSource: Plasmoid.configuration.panelSource
 
     property var report: null
     property string error: ""
+    property var codexReport: null
+    property string codexError: ""
     // Sessions that need you and were clicked in the popup, as Fmt.seenKey: they no longer count
     // until they need you again. Kept in memory only.
     property var seen: ({})
     property real now: Date.now() / 1000
 
     readonly property var fiveHour: report && report.limits ? report.limits.five_hour : null
+    readonly property var codexFiveHour: codexReport && codexReport.limits ? codexReport.limits.five_hour : null
+    // Enabled is a setting; section visibility also accounts for Codex auto-detection.
+    readonly property bool claudeSectionVisible: showClaude
+    readonly property bool codexSectionVisible: showCodex && (codexReport !== null || panelSource === "codex")
+    readonly property bool selectedCodex: panelSource === "codex"
     readonly property int needsYou: showActivity ? Fmt.needsYouCount(report, seen) : 0
     // The executable engine runs this through a shell. Plasma's own PATH may lack ~/.local/bin,
     // where claude-usage/install.sh puts the command.
     readonly property string command: 'PATH="$HOME/.local/bin:$PATH" claude-usage report --json'
+    readonly property string codexCommand: 'PATH="$HOME/.local/bin:$PATH" codex-usage report --json'
     // The report layout this widget reads; claude_usage.py bumps it only for incompatible changes.
     readonly property int reportVersion: 1
+
+    onShowClaudeChanged: if (showClaude) refresh()
+    onShowCodexChanged: if (showCodex) refreshCodex()
 
     function toggleSeen(key) {
         var next = Object.assign({}, seen)  // a new object, so the bindings on `seen` update
@@ -62,7 +78,44 @@ PlasmoidItem {
 
     function refresh() {
         now = Date.now() / 1000
-        runner.connectSource(command)
+        if (showClaude)
+            runner.connectSource(command)
+    }
+
+    function refreshCodex() {
+        now = Date.now() / 1000
+        if (showCodex)
+            codexRunner.connectSource(codexCommand)
+    }
+
+    P5Support.DataSource {
+        id: codexRunner
+        engine: "executable"
+        connectedSources: []
+        onNewData: (sourceName, data) => {
+            disconnectSource(sourceName)
+            if (data["exit code"] == 127) {
+                root.codexError = "codex-usage helper is not installed"
+                return
+            }
+            if (data["exit code"] != 0) {
+                root.codexError = "codex-usage report failed"
+                return
+            }
+            var reading
+            try { reading = JSON.parse(data.stdout) }
+            catch (e) { root.codexError = "unreadable Codex report"; return }
+            if (reading.version !== 1) {
+                root.codexError = "incompatible codex-usage report; upgrade the helper"
+                return
+            }
+            if (!reading.available) {
+                root.codexError = reading.error || "Codex limits unavailable"
+                return
+            }
+            root.codexReport = reading
+            root.codexError = ""
+        }
     }
 
     P5Support.DataSource {
@@ -105,24 +158,54 @@ PlasmoidItem {
         onTriggered: root.refresh()
     }
 
-    onExpandedChanged: if (expanded) refresh()
+    Timer {
+        interval: root.codexPollMs
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: root.refreshCodex()
+    }
 
-    toolTipMainText: "Claude plan usage"
-    toolTipSubText: Fmt.tooltip(report, now, error, showActivity, seen)
+    onExpandedChanged: if (expanded) { refresh(); refreshCodex() }
+
+    toolTipMainText: "Plan usage"
+    toolTipSubText: {
+        var lines = []
+        if (claudeSectionVisible)
+            lines.push("Claude\n" + Fmt.tooltip(report, now, error, showActivity, seen))
+        if (codexSectionVisible) {
+            var limits = codexReport && codexReport.limits ? codexReport.limits : {}
+            lines.push("Codex" + (codexError ? (codexReport ? " · stale: " : " · ") + codexError : "") + "\n"
+                       + Fmt.limitSummary("5-hour", limits.five_hour, now) + "\n"
+                       + Fmt.limitSummary("7-day", limits.seven_day, now))
+        }
+        return lines.length ? lines.join("\n\n") : "No service enabled. Open widget settings."
+    }
 
     compactRepresentation: CompactView {
-        limit: root.fiveHour
+        limit: root.selectedCodex ? (root.showCodex ? root.codexFiveHour : null)
+                                  : (root.showClaude ? root.fiveHour : null)
         now: root.now
-        failed: root.error !== ""
+        failed: !root.selectedCodex && root.showClaude && root.error !== ""
+        stale: root.selectedCodex && root.codexReport !== null && root.codexError !== ""
+        service: root.selectedCodex ? "Codex" : "Claude"
+        showService: root.codexSectionVisible || root.selectedCodex
+        unavailableText: root.selectedCodex ? (!root.showCodex ? "disabled"
+                         : root.codexReport === null && root.codexError ? "unavailable" : "")
+                         : (!root.showClaude ? "disabled" : "")
         warnAt: root.warnAt
         criticalAt: root.criticalAt
-        dotEnabled: root.showActivity && root.panelIndicator
+        dotEnabled: root.showClaude && root.showActivity && root.panelIndicator
         needsYou: root.needsYou
         onActivated: root.expanded = !root.expanded
     }
 
     fullRepresentation: FullView {
         report: root.report
+        codexReport: root.codexReport
+        codexError: root.codexError
+        codexSectionVisible: root.codexSectionVisible
+        claudeSectionVisible: root.claudeSectionVisible
         now: root.now
         error: root.error
         warnAt: root.warnAt
