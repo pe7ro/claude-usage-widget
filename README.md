@@ -306,6 +306,7 @@ GNOME's Argos extension. Neither is built.
 ```bash
 python3 -m unittest discover -s tests   # the Python side, against temp dirs only
 bash codex-usage/install.sh && codex-usage report --json   # optional Codex limits
+codex app-server generate-ts --out /tmp/codex-protocol      # the protocol codex_usage.py speaks
 plasmoid/install.sh && plasmawindowed io.github.pe7ro.claudeusage
 journalctl --user -b | grep -i claudeusage   # QML errors when it runs in the panel
 pwsh -File windows/claude-usage-tray.ps1 -Print -Python python3 -Script claude-usage/claude_usage.py

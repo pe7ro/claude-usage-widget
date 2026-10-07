@@ -7,6 +7,8 @@ Open ideas and known gaps, roughly in order of how much they matter.
 Check the Codex parts on real desktops: the popup and the panel on Plasma 6 (a vertical panel
 too), and the tray icon and menu on Windows, where the tray's Codex parts haven't run at all, not
 even with `-Print`. On Windows, also check that the helper finds an npm-installed `codex.cmd`.
+Also never seen: what the app-server answers a signed-out account. The helper assumes an error,
+and reads any error but an unknown method as "sign-in required".
 
 ## Clean up the session files more reliably
 

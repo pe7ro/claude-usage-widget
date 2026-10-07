@@ -112,6 +112,9 @@ def read_limits(command="codex", timeout=TIMEOUT):
         if "error" in init:
             raise ValueError("Codex app-server initialization failed")
         send({"method": "initialized", "params": {}})
+        # No params: newer CLIs take {"excludeResetCreditDetails": true} for background polls like
+        # this one, but older ones declare the request without params and would likely reject it
+        # (not tried on an old CLI). It would only save one backend lookup per read.
         send({"method": "account/rateLimits/read", "id": 2})
         response = receive(2)
         if "error" in response:
