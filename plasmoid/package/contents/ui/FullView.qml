@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 pe7ro
 // SPDX-License-Identifier: MIT
 // The popup: the Codex plan limits (when in use), Claude Code's, then every Claude Code session
-// seen lately.
+// seen lately. Clicking a limit makes it the panel figure.
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
@@ -18,6 +18,9 @@ ColumnLayout {
     property string codexError: ""
     property bool codexSectionVisible: false
     property bool claudeSectionVisible: true
+    property bool sessionsVisible: true  // Claude Code's sessions, below its limits
+    property string panelSource: "claude"  // the panel figure, as main.qml's
+    property string panelLimit: "five_hour"
     property real now: 0
     property string error: ""
     property real warnAt: 70
@@ -26,6 +29,7 @@ ColumnLayout {
     property bool showClosed: true
     property var seen: ({})  // Fmt.seenKey of each session marked seen
     signal seenToggled(string key)
+    signal limitPicked(string source, string limit)
 
     readonly property var limits: report && report.limits ? report.limits : ({})
     readonly property var codexLimits: codexReport && codexReport.limits ? codexReport.limits : ({})
@@ -56,9 +60,10 @@ ColumnLayout {
     LimitRow {
         visible: full.codexSectionVisible
         Layout.fillWidth: true
-        Layout.topMargin: Kirigami.Units.smallSpacing
         label: "5 hours"
         limit: full.codexLimits.five_hour || null
+        selected: full.panelSource === "codex" && full.panelLimit === "five_hour"
+        onPicked: full.limitPicked("codex", "five_hour")
         now: full.now
         warnAt: full.warnAt
         criticalAt: full.criticalAt
@@ -68,9 +73,10 @@ ColumnLayout {
     LimitRow {
         visible: full.codexSectionVisible
         Layout.fillWidth: true
-        Layout.topMargin: Kirigami.Units.smallSpacing
         label: "7 days"
         limit: full.codexLimits.seven_day || null
+        selected: full.panelSource === "codex" && full.panelLimit === "seven_day"
+        onPicked: full.limitPicked("codex", "seven_day")
         now: full.now
         warnAt: full.warnAt
         criticalAt: full.criticalAt
@@ -96,9 +102,10 @@ ColumnLayout {
     LimitRow {
         visible: full.claudeSectionVisible
         Layout.fillWidth: true
-        Layout.topMargin: Kirigami.Units.smallSpacing
         label: "5 hours"
         limit: full.limits.five_hour || null
+        selected: full.panelSource === "claude" && full.panelLimit === "five_hour"
+        onPicked: full.limitPicked("claude", "five_hour")
         now: full.now
         warnAt: full.warnAt
         criticalAt: full.criticalAt
@@ -107,34 +114,38 @@ ColumnLayout {
     LimitRow {
         visible: full.claudeSectionVisible
         Layout.fillWidth: true
-        Layout.topMargin: Kirigami.Units.smallSpacing
         label: "7 days"
         limit: full.limits.seven_day || null
+        selected: full.panelSource === "claude" && full.panelLimit === "seven_day"
+        onPicked: full.limitPicked("claude", "seven_day")
         now: full.now
         warnAt: full.warnAt
         criticalAt: full.criticalAt
     }
 
+    // Only behind a Claude apps gateway that sets a spend limit, never for Pro/Max. No setting
+    // hides it: when it's there, it's the limit that stops you.
     LimitRow {
         Layout.fillWidth: true
-        Layout.topMargin: Kirigami.Units.smallSpacing
         visible: full.claudeSectionVisible && !!full.limits.spend_limit
         label: "Spend limit"
         limit: full.limits.spend_limit || null
+        selected: full.panelSource === "claude" && full.panelLimit === "spend_limit"
+        onPicked: full.limitPicked("claude", "spend_limit")
         now: full.now
         warnAt: full.warnAt
         criticalAt: full.criticalAt
     }
 
     SectionHeading {
-        visible: full.claudeSectionVisible
+        visible: full.sessionsVisible
         Layout.topMargin: Kirigami.Units.largeSpacing
         text: "Sessions"
     }
 
     PlasmaComponents.Label {
         Layout.fillWidth: true
-        visible: full.claudeSectionVisible && full.liveError !== ""
+        visible: full.sessionsVisible && full.liveError !== ""
         text: "Session states unavailable: " + full.liveError
         font: Kirigami.Theme.smallFont
         wrapMode: Text.WordWrap
@@ -146,7 +157,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.topMargin: Kirigami.Units.smallSpacing
         Layout.preferredHeight: Math.min(list.contentHeight, Kirigami.Units.gridUnit * 26)
-        visible: full.claudeSectionVisible && full.sessions.length > 0
+        visible: full.sessionsVisible && full.sessions.length > 0
 
         ListView {
             id: list
@@ -172,7 +183,7 @@ ColumnLayout {
 
     PlasmaComponents.Label {
         Layout.fillWidth: true
-        visible: full.claudeSectionVisible && full.sessions.length === 0
+        visible: full.sessionsVisible && full.sessions.length === 0
         text: full.allSessions.length > 0 ? "No open Claude Code session. Closed ones are hidden in the settings."
                                           : "No Claude Code session seen in the last 24 hours."
         wrapMode: Text.WordWrap
@@ -203,7 +214,10 @@ ColumnLayout {
     PlasmaComponents.Label {
         Layout.fillWidth: true
         Layout.topMargin: Kirigami.Units.largeSpacing
-        text: [full.claudeSectionVisible ? "Claude limits and context update whenever a Claude Code session gets a response, session states every 30 s. Plan limits need a claude.ai Pro or Max login." : "",
+        text: ["Click a limit to show it in the panel.",
+               !full.claudeSectionVisible ? ""
+               : full.sessionsVisible ? "Claude limits and context update whenever a Claude Code session gets a response, session states every 30 s. Plan limits need a claude.ai Pro or Max login."
+               : "Claude limits update whenever a Claude Code session gets a response. Plan limits need a claude.ai Pro or Max login.",
                full.codexSectionVisible ? "Codex limits update about every 2 minutes and whenever this opens." : "",
                "Reset times are local."].filter(t => t !== "").join(" ")
         visible: full.claudeSectionVisible || full.codexSectionVisible

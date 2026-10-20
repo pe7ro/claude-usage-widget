@@ -76,6 +76,11 @@ function compactLines(limit, now) {
     }
 }
 
+// How the panel names a limit window other than the 5-hour one: "7d", "spend".
+function windowTag(name) {
+    return name === "seven_day" ? "7d" : name === "spend_limit" ? "spend" : ""
+}
+
 function limitValue(limit, now) {
     if (!limit) return "—"
     if (isReset(limit, now)) return "reset"

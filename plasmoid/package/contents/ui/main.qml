@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 pe7ro
 // SPDX-License-Identifier: MIT
-// Claude Usage: the Claude Code (or Codex) 5-hour plan limit in the panel, everything else in
-// the popup.
+// Claude Usage: one Claude Code or Codex plan limit in the panel, the one last clicked in the
+// popup (the Claude 5-hour limit to begin with), everything else in the popup.
 //
 // The numbers come from the `claude-usage` command (installed separately, see the README),
 // which Claude Code runs as its status line command, and from the optional `codex-usage`
@@ -27,8 +27,13 @@ PlasmoidItem {
     readonly property bool showClosed: Plasmoid.configuration.showClosed
     readonly property bool panelIndicator: Plasmoid.configuration.panelIndicator
     readonly property bool showClaude: Plasmoid.configuration.showClaude
+    // The sessions list, its states and the badge; only with the Claude limits shown.
+    readonly property bool claudeSessions: showClaude && Plasmoid.configuration.showSessions
     readonly property bool showCodex: Plasmoid.configuration.showCodex
+    // The panel figure: a service ("claude" | "codex") and one of its limits
+    // ("five_hour" | "seven_day" | "spend_limit"). Picked by clicking a limit in the popup.
     readonly property string panelSource: Plasmoid.configuration.panelSource
+    readonly property string panelLimit: Plasmoid.configuration.panelLimit
 
     property var report: null
     property string error: ""
@@ -39,13 +44,17 @@ PlasmoidItem {
     property var seen: ({})
     property real now: Date.now() / 1000
 
-    readonly property var fiveHour: report && report.limits ? report.limits.five_hour : null
-    readonly property var codexFiveHour: codexReport && codexReport.limits ? codexReport.limits.five_hour : null
     // Enabled is a setting; section visibility also accounts for Codex auto-detection.
     readonly property bool claudeSectionVisible: showClaude
     readonly property bool codexSectionVisible: showCodex && (codexReport !== null || panelSource === "codex")
     readonly property bool selectedCodex: panelSource === "codex"
-    readonly property int needsYou: showActivity ? Fmt.needsYouCount(report, seen) : 0
+    // The selected limit's reading; null while its service is off or has none (Codex has no
+    // spend limit).
+    readonly property var panelReading: {
+        var source = selectedCodex ? (showCodex ? codexReport : null) : (showClaude ? report : null)
+        return source && source.limits ? source.limits[panelLimit] || null : null
+    }
+    readonly property int needsYou: showActivity && claudeSessions ? Fmt.needsYouCount(report, seen) : 0
     // The executable engine runs this through a shell. Plasma's own PATH may lack ~/.local/bin,
     // where claude-usage/install.sh puts the command.
     readonly property string command: 'PATH="$HOME/.local/bin:$PATH" claude-usage report --json'
@@ -55,6 +64,11 @@ PlasmoidItem {
 
     onShowClaudeChanged: if (showClaude) refresh()
     onShowCodexChanged: if (showCodex) refreshCodex()
+
+    function pickPanel(source, limit) {
+        Plasmoid.configuration.panelSource = source
+        Plasmoid.configuration.panelLimit = limit
+    }
 
     function toggleSeen(key) {
         var next = Object.assign({}, seen)  // a new object, so the bindings on `seen` update
@@ -172,7 +186,7 @@ PlasmoidItem {
     toolTipSubText: {
         var lines = []
         if (claudeSectionVisible)
-            lines.push("Claude\n" + Fmt.tooltip(report, now, error, showActivity, seen))
+            lines.push("Claude\n" + Fmt.tooltip(report, now, error, showActivity && claudeSessions, seen))
         if (codexSectionVisible) {
             var limits = codexReport && codexReport.limits ? codexReport.limits : {}
             lines.push("Codex" + (codexError ? (codexReport ? " · stale: " : " · ") + codexError : "") + "\n"
@@ -183,8 +197,8 @@ PlasmoidItem {
     }
 
     compactRepresentation: CompactView {
-        limit: root.selectedCodex ? (root.showCodex ? root.codexFiveHour : null)
-                                  : (root.showClaude ? root.fiveHour : null)
+        limit: root.panelReading
+        windowTag: Fmt.windowTag(root.panelLimit)
         now: root.now
         failed: !root.selectedCodex && root.showClaude && root.error !== ""
         stale: root.selectedCodex && root.codexReport !== null && root.codexError !== ""
@@ -195,7 +209,7 @@ PlasmoidItem {
                          : (!root.showClaude ? "disabled" : "")
         warnAt: root.warnAt
         criticalAt: root.criticalAt
-        dotEnabled: root.showClaude && root.showActivity && root.panelIndicator
+        dotEnabled: root.claudeSessions && root.showActivity && root.panelIndicator
         needsYou: root.needsYou
         onActivated: root.expanded = !root.expanded
     }
@@ -206,6 +220,10 @@ PlasmoidItem {
         codexError: root.codexError
         codexSectionVisible: root.codexSectionVisible
         claudeSectionVisible: root.claudeSectionVisible
+        sessionsVisible: root.claudeSessions
+        panelSource: root.panelSource
+        panelLimit: root.panelLimit
+        onLimitPicked: (source, limit) => root.pickPanel(source, limit)
         now: root.now
         error: root.error
         warnAt: root.warnAt

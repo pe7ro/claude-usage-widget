@@ -10,6 +10,27 @@ even with `-Print`. On Windows, also check that the helper finds an npm-installe
 Also never seen: what the app-server answers a signed-out account. The helper assumes an error,
 and reads any error but an unknown method as "sign-in required".
 
+## The panel figure
+
+- **A session's context as the panel figure.** Today only a plan limit can be clicked in the
+  popup to show it in the panel. A session row could be picked the same way, but it's not clear
+  which session that means once it closes, or once `/clear` starts a new one in its place
+  (`end_reason: "clear"`). Options: the panel falls back to the last limit, or follows "the
+  fullest open session" rather than one session.
+- **The Windows tray** still picks its icon's figure from an "Icon shows" submenu, Claude or
+  Codex, and always the 5-hour window. Like the Plasma popup, clicking a limit in the menu
+  could pick it, any window included. The tray's "Show Claude Code" toggle could also become
+  the widget's three choices (off, plan limits, plan limits and sessions). Neither has been
+  built, because there's no PowerShell here to run it, not even `-Print`.
+
+## Spend limit in dollars
+
+Behind a Claude apps gateway, newer Claude Code versions add `used_usd`, `limit_usd` and
+`period` (daily, weekly or monthly) to `rate_limits.spend_limit`. They arrive about every five
+minutes, apart from the percentage, and may be missing. The recorder keeps only
+`used_percentage` and `resets_at`. Keeping the dollar fields too would let the popup say
+`$314 / $500 monthly`. Only gateway users would see it, so it's untested here.
+
 ## Clean up the session files more reliably
 
 Each Claude Code session has a file in `~/.local/state/claude-usage/sessions/`
@@ -60,9 +81,20 @@ Tests: each case with a temp state dir, like the existing `test_listing_and_prun
 - A name that doesn't read as an official Anthropic product.
 - Run the tray on real Windows (so far only `-Print` in PowerShell 7 on Linux).
 - Check in a real panel: the dot, the settings dialog, and whether the popup keeps to its
-  content height (`Layout.maximumHeight`; plasmawindowed ignores it).
+  content height (`Layout.maximumHeight`; plasmawindowed ignores it). Also check that pressing
+  OK or Apply in the settings dialog doesn't undo a limit picked in the popup while the dialog
+  was open. The page declares `cfg_panelSource` and `cfg_panelLimit` only so Plasma has
+  somewhere to put them; if Plasma writes them back, drop them from the page. Picking a limit
+  has run only offscreen (simulated clicks, and `pickPanel` called in plasmawindowed). The hover
+  highlight has never been seen.
 
 ## Other
 
 - `configure` refuses a status line that's already set. It could chain it instead: run the
   existing command and print its output.
+- With Claude set to plan limits only, `claude-usage report` still asks `claude agents --json`
+  every 30 s for session states nobody sees. A flag to skip it would save that call. Not
+  measured; the call answers in a fraction of a second.
+- `main.qml`'s `onExpandedChanged: if (expanded) …` logs "Parameter "expanded" is not declared.
+  Injection of parameters into signal handlers is deprecated" (seen in plasmawindowed, Plasma
+  6 / Qt 6.11). Spell it `(expanded) => { … }` or read `root.expanded`.

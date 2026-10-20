@@ -42,9 +42,10 @@ There is no documented way to read Claude plan usage from outside a Claude Code 
 CLI command, nothing in `claude -p --output-format json`, and the transcript files are an
 internal format. The one documented source is the JSON Claude Code pipes into its
 **status line command** after each response
-([docs](https://code.claude.com/docs/en/statusline)): `context_window.*`, and for claude.ai
-Pro/Max logins `rate_limits.five_hour` / `seven_day` / `spend_limit`
-(`used_percentage`, `resets_at`). The status line runs locally and spends no tokens.
+([docs](https://code.claude.com/docs/en/statusline)): `context_window.*`, for claude.ai
+Pro/Max logins `rate_limits.five_hour` / `seven_day`, and behind a Claude apps gateway that sets
+one, `rate_limits.spend_limit` (each with `used_percentage`, `resets_at`). The status line runs
+locally and spends no tokens.
 
 ```
 Claude Code session ─┐  status line command, after every response
@@ -185,17 +186,20 @@ The front matter at the top is for the memory form. It does no harm in the other
 
 ## Part 2: the KDE Plasma widget
 
-- **Panel**: the selected service's 5-hour limit, the percentage large over the time left until
-  it resets (`34%` over `2h 13m`). Amber from 70 %, red from 90 %. `—` over `reset` once the
-  window has reset, `—` over `no data` before the first reading. With Codex in use, the bottom
-  line also names the service (`Codex · 2h 13m`, or `Codex · stale` after a failed refresh); in
-  a vertical panel the name gets a line of its own. An amber badge in the corner counts the
-  sessions that need you (`9+` beyond nine). The tooltip names them.
-- **Popup**: the Codex 5-hour and 7-day limits, when in use, then Claude Code's (plus a spend
-  limit, if you have one) with reset times, then every open Claude Code session and every other
-  one from the last 24 hours: title, model, the share of its context in use (large, amber and
-  red like the limits), what's free
-  (`840k free of 1M`), API-equivalent cost, working directory. Sessions that need you come
+- **Panel**: the limit picked in the popup (Claude Code's 5-hour limit to begin with), the
+  percentage large over the time left until it resets (`34%` over `2h 13m`). Amber from 70 %,
+  red from 90 %. `—` over `reset` once the window has reset, `—` over `no data` before the
+  first reading. The bottom line names any window but the 5-hour one (`7d · 4d 3h`, `spend`),
+  and with Codex in use the service too (`Codex · 2h 13m`, `Codex 7d · 4d 3h`, or
+  `Codex · stale` after a failed refresh). In a vertical panel the name gets a line of its
+  own. An amber badge in the corner counts the sessions that need you (`9+` beyond nine). The
+  tooltip names them.
+- **Popup**: the Codex 5-hour and 7-day limits, when in use, then Claude Code's, with reset
+  times, plus a spend limit if your organization's Claude apps gateway sets one. Click a limit
+  to show it in the panel; the one shown there has an accent background. Then every open
+  Claude Code session and every other one from the last 24 hours: title, model, the share of
+  its context in use (large, amber and red like the limits), what's free (`840k free of 1M`),
+  API-equivalent cost, working directory. Sessions that need you come
   first. The color of a session's context bar says what it is doing:
   - blue: working;
   - amber: needs you, with the reason on a line of its own ("Waiting for your permission");
@@ -207,11 +211,12 @@ The front matter at the top is for the memory form. It does no harm in the other
   another reason. Click again to undo. Seen marks last until plasmashell restarts. Drag the
   popup's edge to resize it; Plasma remembers the size, but never taller than what there is to
   show.
-- **Settings** (right-click > *Configure Claude Usage*): enable Claude and Codex separately,
-  choose the panel figure (Claude by default), test each service's availability, show session
-  states or not, list closed sessions or not, and control the panel badge. Both services are
-  enabled by default, but an unsigned-in or missing Codex is hidden until selected. A failed
-  Codex refresh keeps the last reading in muted gray and marks it stale.
+- **Settings** (right-click > *Configure Claude Usage*): show Claude Code's plan limits and
+  sessions, its plan limits only, or nothing of Claude; show Codex or not; test each service's
+  availability; show session states or not, list closed sessions or not, and control the panel
+  badge. The panel figure isn't chosen here but in the popup. Both services are enabled by
+  default, but a missing or signed-out Codex stays hidden, unless the panel already shows a
+  Codex limit. A failed Codex refresh keeps the last reading in muted gray and marks it stale.
 
 ![The popup: both plan limits, then five sessions: one needs you, two are working, one is ready, one is closed](docs/popup.png)
 
@@ -229,7 +234,8 @@ plasma-plasmashell`. The widget runs `claude-usage report --json` every 30 s, fr
 `~/.local/bin` or anywhere on the PATH, and says so when it can't find it.
 `plasmoid/uninstall.sh` removes the widget and nothing else.
 When Codex is enabled, the widget asks `codex-usage report --json` about every 2 minutes and
-whenever the popup opens. Install the optional helper before selecting Codex for the panel figure.
+whenever the popup opens. Its limits show in the popup, ready to pick for the panel, once the
+optional helper is installed and signed in.
 
 ## Windows tray icon (untested)
 
@@ -329,6 +335,7 @@ plasmoid/package/contents/ui/configGeneral.qml  the settings page
 plasmoid/package/contents/ui/format.js        every piece of display text
 windows/claude-usage-tray.ps1                 Windows tray icon; -Print for a text dump
 tests/                                        unittest + status line fixtures
+CHANGELOG.md                                  what changed in each version
 docs/                                         README images
 ```
 

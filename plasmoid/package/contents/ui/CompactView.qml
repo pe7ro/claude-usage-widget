@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 pe7ro
 // SPDX-License-Identifier: MIT
-// The panel part: the 5-hour usage large, the time left until it resets small beneath it,
-// stacked the way the digital clock stacks time over date. With Codex in use it also names the
-// service: on the bottom line in a horizontal panel, on a line of its own in a vertical one.
+// The panel part: the usage of the limit picked in the popup large, the time left until it
+// resets small beneath it, stacked the way the digital clock stacks time over date. It names
+// the service with Codex in use, and the window unless it's the 5-hour one ("Codex 7d"): on the
+// bottom line in a horizontal panel, on a line of its own in a vertical one.
 import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
@@ -21,6 +22,7 @@ MouseArea {
     property bool stale: false
     property string service: "Claude"
     property bool showService: false  // only with Codex in use: Claude alone looks as it always has
+    property string windowTag: ""  // Fmt.windowTag: "" for the 5-hour window, "7d", "spend"
     property string unavailableText: ""
     property real warnAt: 70
     property real criticalAt: 90
@@ -32,7 +34,8 @@ MouseArea {
     readonly property var lines: failed ? ({ top: "!", bottom: "error" }) : Fmt.compactLines(limit, now)
     readonly property string level: stale ? "none" : failed ? "critical" : Fmt.level(limit, now, warnAt, criticalAt)
     readonly property string status: stale ? "stale" : unavailableText ? unavailableText : lines.bottom
-    readonly property string servicePrefix: showService && !vertical ? service + " · " : ""
+    readonly property string metricName: [showService ? service : "", windowTag].filter(t => t !== "").join(" ")
+    readonly property string bottomText: [vertical ? "" : metricName, status].filter(t => t !== "").join(" · ")
 
     // Font sizes follow the panel's thickness; in a vertical panel, its width.
     readonly property int topSize: Math.max(9, Math.round(vertical ? width / 3.2 : height * 0.5))
@@ -57,7 +60,12 @@ MouseArea {
     onClicked: activated()
 
     TextMetrics { id: topWidest; font: top.font; text: "100%" }
-    TextMetrics { id: bottomWidest; font: bottom.font; text: compact.servicePrefix + "4h 59m" }
+    TextMetrics {
+        id: bottomWidest
+        font: bottom.font
+        text: [compact.vertical ? "" : compact.metricName,
+               compact.windowTag === "7d" ? "6d 23h" : "4h 59m"].filter(t => t !== "").join(" · ")
+    }
 
     // While sessions need you: a badge with how many, in the top-right corner.
     Rectangle {
@@ -113,7 +121,7 @@ MouseArea {
             Layout.maximumWidth: compact.vertical ? compact.width - Kirigami.Units.smallSpacing : -1
             fontSizeMode: compact.vertical ? Text.HorizontalFit : Text.FixedSize
             minimumPixelSize: 6
-            text: compact.servicePrefix + compact.status
+            text: compact.bottomText
             font.pixelSize: compact.bottomSize
             font.features: ({ "tnum": 1 })
             lineHeightMode: Text.FixedHeight
@@ -126,10 +134,10 @@ MouseArea {
         PlasmaComponents.Label {
             Layout.alignment: Qt.AlignHCenter
             Layout.maximumWidth: bottom.Layout.maximumWidth
-            visible: compact.showService && compact.vertical
+            visible: compact.metricName !== "" && compact.vertical
             fontSizeMode: Text.HorizontalFit
             minimumPixelSize: 6
-            text: compact.service
+            text: compact.metricName
             font.pixelSize: compact.bottomSize
             lineHeightMode: Text.FixedHeight
             lineHeight: Math.round(compact.bottomSize * 1.1)

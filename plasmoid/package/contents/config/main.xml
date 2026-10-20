@@ -22,7 +22,11 @@ The widget's settings (right-click > Configure Claude Usage).
       <default>true</default>
     </entry>
     <entry name="showClaude" type="Bool">
-      <label>Show Claude Code limits and sessions</label>
+      <label>Show Claude Code plan limits</label>
+      <default>true</default>
+    </entry>
+    <entry name="showSessions" type="Bool">
+      <label>With Claude Code shown, also list its sessions and their context</label>
       <default>true</default>
     </entry>
     <entry name="showCodex" type="Bool">
@@ -30,8 +34,12 @@ The widget's settings (right-click > Configure Claude Usage).
       <default>true</default>
     </entry>
     <entry name="panelSource" type="String">
-      <label>Service shown in the panel</label>
+      <label>Service of the limit shown in the panel: claude or codex</label>
       <default>claude</default>
+    </entry>
+    <entry name="panelLimit" type="String">
+      <label>Limit shown in the panel: five_hour, seven_day or spend_limit (picked in the popup)</label>
+      <default>five_hour</default>
     </entry>
   </group>
 </kcfg>
