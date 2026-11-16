@@ -232,6 +232,9 @@ function Get-View($Report, [string]$ErrorText, $CodexReport, [string]$CodexError
     $seven = $null
     $spend = $null
     if ($null -ne $limits) { $five = $limits.five_hour; $seven = $limits.seven_day; $spend = $limits.spend_limit }
+    # The weekly limit of one model, from claude-usage 0.6.0 on. An older report has no such property.
+    $fable = $null
+    if ($null -ne $limits -and $null -ne $limits.PSObject.Properties['fable']) { $fable = $limits.fable }
 
     $codexLimits = $null
     if ($null -ne $CodexReport) { $codexLimits = $CodexReport.limits }
@@ -272,6 +275,7 @@ function Get-View($Report, [string]$ErrorText, $CodexReport, [string]$CodexError
         $items += @{ Text = (Format-Limit '5 hours' $five $Now); Tip = '' }
         $items += @{ Text = (Format-Limit '7 days' $seven $Now); Tip = '' }
         if ($null -ne $spend) { $items += @{ Text = (Format-Limit 'Spend limit' $spend $Now); Tip = '' } }
+        if ($null -ne $fable) { $items += @{ Text = (Format-Limit 'Fable, 7 days' $fable $Now); Tip = '' } }
         $items += '-'
     }
     if ($Settings.ShowCodex -and ($null -ne $CodexReport -or $selected -eq 'codex')) {

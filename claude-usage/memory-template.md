@@ -12,7 +12,9 @@ resets.
 `claude-usage` prints both limits with their reset times, then every Claude Code session of the
 last 24 hours with its free context. `claude-usage report --json` gives the same as JSON:
 `limits.five_hour` and `limits.seven_day` have `used_percentage`, `resets_at` (epoch seconds) and
-`as_of`. On Windows, run `py "$LOCALAPPDATA/claude-usage/claude_usage.py"` instead (in
+`as_of`. Where the plan has a weekly limit for the Fable models, the report has a `Fable` line
+too (`limits.fable`, up to 5 minutes old): it counts in points of the weekly limit, and when it
+is used up, Fable stops while the other models go on. On Windows, run `py "$LOCALAPPDATA/claude-usage/claude_usage.py"` instead (in
 PowerShell, `$env:LOCALAPPDATA`). The figures
 are account-wide, as of the latest response of any session ("as of 14:27"). Reading them costs
 only the command's output.

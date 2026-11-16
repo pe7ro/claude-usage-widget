@@ -3,6 +3,22 @@
 The version is the Plasma widget's (`plasmoid/package/metadata.json`). It also covers the
 `claude-usage` and `codex-usage` commands and the Windows tray.
 
+## 0.6.0 (2026-11-16)
+
+- **The weekly Fable limit.** `claude-usage report` asks Claude Code itself for the limits of
+  single models, as its `/usage` screen shows them: a headless `claude -p` gets one `get_usage`
+  control request, at most every 5 minutes. No model is called and no credentials file is read.
+  The report gains `limits.fable`, `model_limits[]` and `plan_usage`; `version` stays `1`.
+  `report --no-fetch` shows the stored reading. Seen on Claude Code 2.1.325, which marks the
+  answer's shape experimental.
+- **Plasma widget:** a "Fable · 7 days" row in the popup, with what the limit is of the 7-day
+  one (`1 of its 50 weekly points`). Click it to show it in the panel (`Fable · 4d 3h`). A
+  failed refresh keeps the last reading, greyed and marked stale. The tooltip has the line too.
+- **`claude-usage log on`** appends every reading to `readings.jsonl`: one line per response
+  from the status line, one per answer about the per-model limits. Off by default.
+- `statusline --print` adds `Fable 2%` while the stored reading is fresh.
+- The Windows tray's menu has a "Fable, 7 days" line. Like the rest of the tray, not run.
+
 ## 0.5.0 (2026-10-20)
 
 Plasma widget only; the commands and the Windows tray are unchanged.

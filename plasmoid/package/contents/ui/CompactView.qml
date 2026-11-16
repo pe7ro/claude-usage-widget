@@ -64,7 +64,7 @@ MouseArea {
         id: bottomWidest
         font: bottom.font
         text: [compact.vertical ? "" : compact.metricName,
-               compact.windowTag === "7d" ? "6d 23h" : "4h 59m"].filter(t => t !== "").join(" · ")
+               compact.windowTag === "7d" || compact.windowTag === "Fable" ? "6d 23h" : "4h 59m"].filter(t => t !== "").join(" · ")
     }
 
     // While sessions need you: a badge with how many, in the top-right corner.

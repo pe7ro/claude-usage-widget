@@ -38,7 +38,7 @@ The widget's settings (right-click > Configure Claude Usage).
       <default>claude</default>
     </entry>
     <entry name="panelLimit" type="String">
-      <label>Limit shown in the panel: five_hour, seven_day or spend_limit (picked in the popup)</label>
+      <label>Limit shown in the panel: five_hour, seven_day, spend_limit or fable (picked in the popup)</label>
       <default>five_hour</default>
     </entry>
   </group>

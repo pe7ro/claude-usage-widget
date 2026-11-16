@@ -76,9 +76,17 @@ function compactLines(limit, now) {
     }
 }
 
-// How the panel names a limit window other than the 5-hour one: "7d", "spend".
+// How the panel names a limit window other than the 5-hour one: "7d", "spend", "Fable".
 function windowTag(name) {
-    return name === "seven_day" ? "7d" : name === "spend_limit" ? "spend" : ""
+    return name === "seven_day" ? "7d" : name === "spend_limit" ? "spend" : name === "fable" ? "Fable" : ""
+}
+
+// What a model's weekly limit is of the 7-day one: "1 of its 50 weekly points".
+function weeklyShare(limit, now) {
+    if (!limit || isReset(limit, now) || typeof limit.weekly_used !== "number"
+            || typeof limit.weekly_allowance !== "number")
+        return ""
+    return Math.round(limit.weekly_used) + " of its " + Math.round(limit.weekly_allowance) + " weekly points"
 }
 
 function limitValue(limit, now) {
@@ -115,6 +123,8 @@ function tooltip(report, now, error, showActivity, seen) {
         return "Error: " + error
     var limits = report && report.limits ? report.limits : {}
     var lines = [limitSummary("5-hour", limits.five_hour, now), limitSummary("7-day", limits.seven_day, now)]
+    if (limits.fable)
+        lines.push(limitSummary("Fable", limits.fable, now) + (limits.fable.stale ? " (stale)" : ""))
     if (limits.five_hour && !isReset(limits.five_hour, now))
         lines.push("as of " + when(limits.five_hour.as_of, now))
     if (showActivity)

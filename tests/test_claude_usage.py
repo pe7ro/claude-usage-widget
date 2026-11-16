@@ -34,6 +34,7 @@ spec.loader.exec_module(cu)
 
 FULL = json.loads((HERE / "fixtures" / "full.json").read_text())
 EARLY = json.loads((HERE / "fixtures" / "early.json").read_text())
+GET_USAGE = json.loads((HERE / "fixtures" / "get_usage.json").read_text())
 FIVE_RESET = FULL["rate_limits"]["five_hour"]["resets_at"]
 NOW = FIVE_RESET - (2 * 3600 + 13 * 60)  # 2h 13m before the 5-hour window resets
 
@@ -153,7 +154,8 @@ class Writing(Base):
     def test_early_session_without_numbers(self):
         cu.record_status(EARLY, NOW)
         report = cu.build_report(NOW)
-        self.assertEqual(report["limits"], {"five_hour": None, "seven_day": None, "spend_limit": None})
+        self.assertEqual(report["limits"], {"five_hour": None, "seven_day": None, "spend_limit": None,
+                                            "fable": None})
         (s,) = report["sessions"]
         self.assertEqual(s["context"]["free_tokens"], None)
         self.assertEqual(s["title"], "other")
@@ -265,6 +267,181 @@ def agent(session_id, kind="interactive", **fields):
     """One entry of `claude agents --json`."""
     return {"sessionId": session_id, "kind": kind, "cwd": "/home/someone/work",
             "startedAt": 1790000000000, **fields}
+
+
+class PlanUsage(Base):
+    """The per-model limits: Claude Code's answer to a `get_usage` control request."""
+
+    def usage(self, **changes):
+        answer = copy.deepcopy(GET_USAGE)
+        answer["rate_limits"].update(changes)
+        return cu.parse_plan_usage(answer)
+
+    def test_answer_is_parsed(self):
+        usage = self.usage()
+        self.assertTrue(usage["available"])
+        self.assertEqual(usage["windows"]["five_hour"]["used_percentage"], 4)
+        self.assertEqual(usage["windows"]["seven_day"]["resets_at"], 1790773601)  # ...40.55, rounded
+        (fable,) = usage["models"]
+        self.assertEqual((fable["display_name"], fable["used_percentage"]), ("Fable", 2))
+        self.assertEqual((fable["weekly_used"], fable["weekly_allowance"]), (1, 50))
+
+    def test_no_model_limits(self):
+        self.assertEqual(self.usage(model_scoped=[])["models"], [])
+        answer = copy.deepcopy(GET_USAGE)
+        del answer["rate_limits"]["model_scoped"]
+        del answer["rate_limits"]["weekly_scoped_shares"]
+        self.assertEqual(cu.parse_plan_usage(answer)["models"], [])
+        # a share that points nowhere, a model without a figure
+        usage = self.usage(weekly_scoped_shares=[{"limit_index": 9}, "x"],
+                           model_scoped=[{"display_name": "Fable", "utilization": 7, "resets_at": None},
+                                         {"display_name": "Other", "utilization": None}, 3])
+        self.assertEqual(usage["models"], [{"display_name": "Fable", "used_percentage": 7, "resets_at": None,
+                                            "weekly_used": None, "weekly_allowance": None}])
+
+    def test_account_without_plan_limits(self):
+        usage = cu.parse_plan_usage({"rate_limits_available": False, "rate_limits": None})
+        self.assertEqual(usage, {"available": False, "windows": {}, "models": []})
+
+    def test_report_without_a_reading(self):
+        report = cu.build_report(NOW)
+        self.assertIsNone(report["limits"]["fable"])
+        self.assertEqual(report["model_limits"], [])
+        self.assertEqual(report["plan_usage"], {"available": None, "error": None})
+
+    def test_report_shows_fable(self):
+        report = cu.build_report(NOW, usage=lambda now: cu.refresh_plan_usage(now, fetch=lambda: (self.usage(), None)))
+        fable = report["limits"]["fable"]
+        self.assertEqual(fable["used_percentage"], 2)
+        self.assertEqual(fable["as_of"], NOW)
+        self.assertFalse(fable["expired"])
+        self.assertFalse(fable["stale"])
+        self.assertEqual(report["model_limits"], [fable])
+        self.assertIn("Fable    2%", cu.report_text(report))
+        self.assertIn("1 of its 50 points of the 7-day limit", cu.report_text(report))
+        self.assertEqual(stat.S_IMODE(cu.plan_usage_path().stat().st_mode), 0o600)
+        # a report that doesn't ask shows the stored reading
+        self.assertEqual(cu.build_report(NOW + 60)["limits"]["fable"], fable)
+        # and a window that has reset since reads expired
+        self.assertTrue(cu.build_report(NOW + 10 * 86400)["limits"]["fable"]["expired"])
+
+    def test_asked_again_only_when_old(self):
+        calls = []
+
+        def fetch():
+            calls.append(1)
+            return self.usage(), None
+
+        cu.refresh_plan_usage(NOW, fetch)
+        cu.refresh_plan_usage(NOW + cu.PLAN_USAGE_EVERY - 1, fetch)
+        self.assertEqual(len(calls), 1)
+        cu.refresh_plan_usage(NOW + cu.PLAN_USAGE_EVERY, fetch)
+        self.assertEqual(len(calls), 2)
+
+    def test_failed_refresh_keeps_the_last_reading(self):
+        cu.refresh_plan_usage(NOW, lambda: (self.usage(), None))
+        later = NOW + cu.PLAN_USAGE_EVERY
+        report = cu.build_report(later, usage=lambda now: cu.refresh_plan_usage(now, lambda: (None, "no answer")))
+        fable = report["limits"]["fable"]
+        self.assertEqual((fable["used_percentage"], fable["as_of"]), (2, NOW))
+        self.assertTrue(fable["stale"])
+        self.assertEqual(report["plan_usage"]["error"], "no answer")
+        self.assertIn("(stale)", cu.report_text(report))
+        # the next good answer clears it
+        report = cu.build_report(later * 2, usage=lambda now: cu.refresh_plan_usage(now, lambda: (self.usage(), None)))
+        self.assertFalse(report["limits"]["fable"]["stale"])
+        self.assertIsNone(report["plan_usage"]["error"])
+
+    def test_account_without_limits_is_asked_rarely(self):
+        calls = []
+
+        def fetch():
+            calls.append(1)
+            return {"available": False, "windows": {}, "models": []}, None
+
+        cu.refresh_plan_usage(NOW, fetch)
+        cu.refresh_plan_usage(NOW + cu.PLAN_USAGE_EVERY, fetch)
+        self.assertEqual(len(calls), 1)
+        cu.refresh_plan_usage(NOW + cu.PLAN_USAGE_RETRY_UNAVAILABLE, fetch)
+        self.assertEqual(len(calls), 2)
+
+    def test_fetch_reads_the_control_response(self):
+        lines = [json.dumps({"type": "system", "subtype": "init"}), "not json",
+                 json.dumps({"type": "control_response", "response": {
+                     "subtype": "success", "request_id": "claude-usage", "response": GET_USAGE}})]
+        done = subprocess.CompletedProcess([], 0, stdout="\n".join(lines).encode(), stderr=b"")
+        with mock.patch.object(cu.subprocess, "run", return_value=done) as run:
+            usage, error = cu.fetch_plan_usage()
+        self.assertIsNone(error)
+        self.assertEqual(usage["models"][0]["display_name"], "Fable")
+        argv = run.call_args.args[0]
+        self.assertIn("--no-session-persistence", argv)
+        request = json.loads(run.call_args.kwargs["input"])
+        self.assertEqual(request["request"], {"subtype": "get_usage", "skip_behaviors": True})
+
+    def test_fetch_failures(self):
+        refused = json.dumps({"type": "control_response", "response": {
+            "subtype": "error", "request_id": "claude-usage", "error": "secret detail"}})
+        for stdout, said in ((refused.encode(), "update it"), (b"", "answered nothing")):
+            done = subprocess.CompletedProcess([], 1, stdout=stdout, stderr=b"")
+            with mock.patch.object(cu.subprocess, "run", return_value=done):
+                usage, error = cu.fetch_plan_usage()
+            self.assertIsNone(usage)
+            self.assertIn(said, error)
+            self.assertNotIn("secret", error)
+        with mock.patch.object(cu.subprocess, "run", side_effect=subprocess.TimeoutExpired("claude", 1)):
+            self.assertIn("no usage answer", cu.fetch_plan_usage()[1])
+        with mock.patch.object(cu.subprocess, "run", side_effect=FileNotFoundError(2, "No such file")):
+            self.assertIn("can't run", cu.fetch_plan_usage()[1])
+
+    def test_status_line_shows_a_fresh_reading(self):
+        cu.refresh_plan_usage(NOW, lambda: (self.usage(), None))
+        self.assertIn("Fable 2%", cu.status_line_text(FULL, NOW + 60))
+        self.assertNotIn("Fable", cu.status_line_text(FULL, NOW + cu.PLAN_USAGE_FRESH))
+
+
+class Log(Base):
+    def lines(self):
+        path = cu.log_path()
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def test_off_by_default(self):
+        cu.record_status(FULL, NOW)
+        cu.refresh_plan_usage(NOW, lambda: (cu.parse_plan_usage(GET_USAGE), None))
+        self.assertEqual(self.lines(), [])
+        self.assertIn("logging is off", run_main(["log"], "")[1])
+
+    def test_one_line_per_response(self):
+        self.assertIn("logging is on", run_main(["log", "on"], "")[1])
+        cu.record_status(FULL, NOW)
+        cu.record_status(FULL, NOW + 5)            # the status line ran again with nothing new
+        cu.record_status(status(prompt_id="next"), NOW + 10)
+        # no new response: an idle session whose 5-hour window Claude Code has dropped meanwhile
+        cu.record_status(with_limits(status(prompt_id="next"), seven=(12.0, FIVE_RESET)), NOW + 15)
+        lines = self.lines()
+        self.assertEqual([entry["t"] for entry in lines], [NOW, NOW + 10])
+        first = lines[0]
+        self.assertEqual(first["source"], "statusline")
+        self.assertEqual(first["session"], FULL["session_id"])
+        self.assertEqual(first["model"], FULL["model"]["id"])
+        self.assertEqual(first["limits"]["five_hour"], {"used_percentage": 34.4, "resets_at": FIVE_RESET})
+        self.assertNotIn(FULL["cwd"], cu.log_path().read_text())
+        self.assertEqual(stat.S_IMODE(cu.log_path().stat().st_mode), 0o600)
+
+    def test_usage_readings_are_logged(self):
+        run_main(["log", "on"], "")
+        cu.refresh_plan_usage(NOW, lambda: (cu.parse_plan_usage(GET_USAGE), None))
+        cu.refresh_plan_usage(NOW + cu.PLAN_USAGE_EVERY, lambda: (None, "no answer"))
+        (entry,) = self.lines()
+        self.assertEqual(entry["source"], "usage")
+        self.assertEqual(entry["models"][0]["used_percentage"], 2)
+        self.assertEqual(entry["limits"]["seven_day"]["used_percentage"], 40)
+
+    def test_off_again(self):
+        run_main(["log", "on"], "")
+        run_main(["log", "off"], "")
+        cu.record_status(FULL, NOW)
+        self.assertEqual(self.lines(), [])
 
 
 class Live(Base):

@@ -15,8 +15,14 @@ working, waiting for the user, or ready for the next prompt.
   claude_usage.py statusline [--print]  status line command: stdin JSON -> session file
   claude_usage.py session-end           SessionEnd hook: mark the session ended
   claude_usage.py report [--json]       plan limits + every recent session (the default)
+  claude_usage.py log [on|off]          keep every limit reading in readings.jsonl (off by default)
   claude_usage.py configure             add the two commands above to ~/.claude/settings.json
   claude_usage.py unconfigure           remove them again
+
+The status line has the 5-hour and 7-day limits only. A limit of one model (the weekly Fable
+limit) is read by asking Claude Code itself, as its /usage screen does: `report` sends a headless
+`claude -p` one `get_usage` control request, at most every five minutes, and keeps the answer in
+plan-usage.json. No model is called and no credentials file is read.
 
 Standard library only, Python 3.10+, Linux, macOS and Windows. Files live in
 $XDG_STATE_HOME/claude-usage/sessions/<session_id>.json, on Windows in
@@ -24,6 +30,7 @@ $XDG_STATE_HOME/claude-usage/sessions/<session_id>.json, on Windows in
 """
 
 import argparse
+import datetime
 import json
 import os
 import re
@@ -63,6 +70,17 @@ AGENTS_TIMEOUT = 5
 LISTING_GRACE = 60
 
 LIMIT_WINDOWS = ("five_hour", "seven_day", "spend_limit")
+
+# The per-model limits are asked for at most this often: each time starts a Claude Code process
+# (about 1.5 s and 270 MB, measured with 2.1.325), and the widget asks for a report every 30 s.
+PLAN_USAGE_EVERY = 5 * 60
+PLAN_USAGE_TIMEOUT = 20
+# An account without plan limits (an API key, a cloud provider) is asked again only this often.
+PLAN_USAGE_RETRY_UNAVAILABLE = 3600
+# A reading this old is no longer shown as current by the status line.
+PLAN_USAGE_FRESH = 3 * PLAN_USAGE_EVERY
+# The model whose limit gets a place of its own in the report (limits.fable).
+FABLE = "fable"
 
 SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 
@@ -126,6 +144,36 @@ def write_json_atomic(path: Path, obj, indent=None, mode=None) -> None:
         except OSError:
             pass
         raise
+
+
+def plan_usage_path() -> Path:
+    return state_dir() / "plan-usage.json"
+
+
+def config_path() -> Path:
+    return state_dir() / "config.json"
+
+
+def log_path() -> Path:
+    return state_dir() / "readings.jsonl"
+
+
+def logging_enabled() -> bool:
+    return as_dict(read_json(config_path())).get("log") is True
+
+
+def append_reading(entry: dict) -> None:
+    """One line per reading, never rewritten and never pruned: the history the session files
+    don't keep. A line is one short write to a file opened for appending, so parallel sessions
+    don't mix theirs."""
+    path = log_path()
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    line = json.dumps(entry, separators=(",", ":")) + "\n"
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    try:
+        os.write(fd, line.encode("utf-8"))
+    finally:
+        os.close(fd)
 
 
 def load_records() -> dict[str, dict]:
@@ -248,7 +296,34 @@ def record_status(status: dict, now: float) -> Path | None:
         "limits": limits,
         "status": status,
     })
+    # Only a new response is a reading. The status line also re-runs without one, and then an
+    # idle session repeats the figures of its last response: after a usage reset that is the
+    # figure from before it (seen: 89 % logged as new beside the account's 40 %).
+    if old.get("fingerprint") != fingerprint and logging_enabled():
+        append_reading(status_reading(status, session_id, response_at))
     return path
+
+
+def status_reading(status: dict, session_id: str, now: float) -> dict:
+    """What the log keeps of a status line snapshot: the limits and what was running. No paths,
+    no session name."""
+    windows = {}
+    for name, window in as_dict(status.get("rate_limits")).items():
+        used = num(as_dict(window).get("used_percentage"))
+        if used is not None:
+            windows[name] = {"used_percentage": used, "resets_at": num(as_dict(window).get("resets_at"))}
+    ctx = as_dict(status.get("context_window"))
+    return {
+        "t": round(now, 3),
+        "source": "statusline",
+        "session": session_id,
+        "model": as_dict(status.get("model")).get("id"),
+        "effort": as_dict(status.get("effort")).get("level"),
+        "cost_usd": num(as_dict(status.get("cost")).get("total_cost_usd")),
+        "input_tokens": num(ctx.get("total_input_tokens")),
+        "output_tokens": num(ctx.get("total_output_tokens")),
+        "limits": windows,
+    }
 
 
 def mark_ended(hook: dict, now: float) -> Path | None:
@@ -464,6 +539,179 @@ def session_view(session_id: str, rec: dict, now: float, agents: dict[str, dict]
     }
 
 
+# --- per-model limits --------------------------------------------------------------------------
+
+def iso_time(value) -> float | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=datetime.timezone.utc)
+    return parsed.timestamp()
+
+
+def percent_window(window) -> dict | None:
+    used = num(as_dict(window).get("utilization"))
+    if used is None:
+        return None
+    # The answer's reset times are a fraction of a second short of the full minute (12:59:59.67).
+    resets_at = iso_time(as_dict(window).get("resets_at"))
+    return {"used_percentage": used, "resets_at": None if resets_at is None else float(round(resets_at))}
+
+
+def parse_plan_usage(response) -> dict:
+    """The limits in the answer to a `get_usage` control request (Claude Code marks its shape
+    experimental, so every part is optional here).
+
+    `rate_limits.model_scoped` lists the weekly limits of single models: a label, a percentage and
+    a reset time. The raw `limits` array beside it says in `weekly_scoped_shares` how such a limit
+    relates to the weekly one: how many of the week's points it may use and has used.
+    """
+    rate = as_dict(response).get("rate_limits")
+    if not isinstance(rate, dict):
+        return {"available": False, "windows": {}, "models": []}
+    windows = {}
+    for name in ("five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet"):
+        window = percent_window(rate.get(name))
+        if window is not None:
+            windows[name] = window
+
+    shares = {}
+    raw = rate.get("limits") if isinstance(rate.get("limits"), list) else []
+    for share in rate.get("weekly_scoped_shares") if isinstance(rate.get("weekly_scoped_shares"), list) else []:
+        share = as_dict(share)
+        index = share.get("limit_index")
+        if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(raw):
+            continue
+        label = as_dict(as_dict(as_dict(raw[index]).get("scope")).get("model")).get("display_name")
+        if isinstance(label, str):
+            shares[label] = (num(share.get("used_percent_of_weekly")),
+                             num(share.get("allowance_percent_of_weekly")))
+
+    models = []
+    for entry in rate.get("model_scoped") if isinstance(rate.get("model_scoped"), list) else []:
+        entry = as_dict(entry)
+        label = entry.get("display_name")
+        window = percent_window(entry)
+        if not isinstance(label, str) or not label or window is None:
+            continue
+        used_of_week, allowance_of_week = shares.get(label, (None, None))
+        models.append({"display_name": label[:40], **window,
+                       "weekly_used": used_of_week, "weekly_allowance": allowance_of_week})
+    return {"available": True, "windows": windows, "models": models}
+
+
+def fetch_plan_usage() -> tuple[dict | None, str | None]:
+    """Ask Claude Code for the account's limits, or say why there is no answer. Never raises.
+
+    A headless `claude -p` reads one control request from stdin, answers it and exits when stdin
+    closes. `skip_behaviors` leaves out its scan of the week's transcripts; nothing is sent to a
+    model, and `--no-session-persistence` keeps the run from leaving a transcript.
+    """
+    command = claude_command()
+    if command is None:
+        return None, "the claude command was not found"
+    request = {"type": "control_request", "request_id": "claude-usage",
+               "request": {"subtype": "get_usage", "skip_behaviors": True}}
+    try:
+        cwd = state_dir()
+        cwd.mkdir(parents=True, exist_ok=True, mode=0o700)
+        done = subprocess.run(
+            [command, "-p", "--input-format", "stream-json", "--output-format", "stream-json",
+             "--verbose", "--no-session-persistence"],
+            input=(json.dumps(request) + "\n").encode("utf-8"), capture_output=True,
+            timeout=PLAN_USAGE_TIMEOUT, cwd=cwd,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except subprocess.TimeoutExpired:
+        return None, f"claude gave no usage answer within {PLAN_USAGE_TIMEOUT} s"
+    except OSError as e:
+        return None, f"can't run {command}: {e.strerror or e}"
+    for line in done.stdout.decode("utf-8", "replace").splitlines():
+        try:
+            message = json.loads(line)
+        except ValueError:
+            continue
+        answer = as_dict(as_dict(message).get("response"))
+        if as_dict(message).get("type") != "control_response" or answer.get("request_id") != "claude-usage":
+            continue
+        if answer.get("subtype") != "success":
+            # An older Claude Code doesn't know the request. Its error text stays out of the report.
+            return None, "this Claude Code can't report plan usage: update it"
+        return parse_plan_usage(answer.get("response")), None
+    return None, "claude answered nothing to the usage request"
+
+
+def refresh_plan_usage(now: float, fetch=fetch_plan_usage) -> dict:
+    """The stored per-model limits, asked for again when they are PLAN_USAGE_EVERY old.
+
+    The attempt is written down before asking, so a second report started meanwhile doesn't ask
+    too. A failed attempt keeps the last answer and its time, with the error beside it.
+    """
+    path = plan_usage_path()
+    stored = as_dict(read_json(path))
+    attempted = num(stored.get("attempted_at")) or 0.0
+    wait = PLAN_USAGE_RETRY_UNAVAILABLE if stored.get("available") is False else PLAN_USAGE_EVERY
+    if 0 <= now - attempted < wait:
+        return stored
+    stored = {"version": RECORD_VERSION, "fetched_at": None, "available": None, "windows": {},
+              "models": [], **stored, "attempted_at": now}
+    try:
+        write_json_atomic(path, stored)
+    except OSError:
+        return stored
+    usage, error = fetch()
+    if usage is None:
+        stored["error"] = error
+    else:
+        stored.update(usage, fetched_at=now, error=None)
+        if usage["available"] and logging_enabled():
+            try:
+                append_reading({"t": round(now, 3), "source": "usage",
+                                "limits": usage["windows"], "models": usage["models"]})
+            except OSError:
+                pass
+    try:
+        write_json_atomic(path, stored)
+    except OSError:
+        pass
+    return stored
+
+
+def model_limits(stored: dict, now: float) -> list[dict]:
+    """The stored per-model limits in the report's form."""
+    fetched = num(stored.get("fetched_at"))
+    models = stored.get("models")
+    if fetched is None or not isinstance(models, list):
+        return []
+    result = []
+    for entry in models:
+        entry = as_dict(entry)
+        used = num(entry.get("used_percentage"))
+        if used is None or not isinstance(entry.get("display_name"), str):
+            continue
+        resets_at = num(entry.get("resets_at"))
+        result.append({
+            "display_name": entry["display_name"],
+            "used_percentage": used,
+            "resets_at": resets_at,
+            "as_of": fetched,
+            "expired": resets_at is not None and resets_at <= now,
+            # The last attempt failed: the figure is the one from as_of.
+            "stale": bool(stored.get("error")),
+            "weekly_used": num(entry.get("weekly_used")),
+            "weekly_allowance": num(entry.get("weekly_allowance")),
+            "source": "usage",
+        })
+    return result
+
+
 def prune(records: dict[str, dict], now: float) -> None:
     for session_id, rec in list(records.items()):
         written = num(rec.get("written_at")) or 0.0
@@ -475,10 +723,14 @@ def prune(records: dict[str, dict], now: float) -> None:
             del records[session_id]
 
 
-def build_report(now: float | None = None, listing=None) -> dict:
+def build_report(now: float | None = None, listing=None, usage=None) -> dict:
     """`listing` returns Claude Code's list of open sessions like fetch_agents(). It is asked only
-    after the session files are read, so a session found in them is in the list if still open."""
+    after the session files are read, so a session found in them is in the list if still open.
+    `usage` returns the stored per-model limits like refresh_plan_usage(); without it the report
+    shows what is stored and asks nothing."""
     now = time.time() if now is None else now
+    stored = usage(now) if usage is not None else as_dict(read_json(plan_usage_path()))
+    models = model_limits(stored, now)
     records = load_records()
     prune(records, now)
     entries, live_error = listing() if listing is not None else (None, None)
@@ -500,7 +752,10 @@ def build_report(now: float | None = None, listing=None) -> dict:
     return {
         "version": RECORD_VERSION,
         "generated_at": now,
-        "limits": {name: best_limit(name, records, now) for name in LIMIT_WINDOWS},
+        "limits": {**{name: best_limit(name, records, now) for name in LIMIT_WINDOWS},
+                   FABLE: next((m for m in models if m["display_name"].lower() == FABLE), None)},
+        "model_limits": models,
+        "plan_usage": {"available": stored.get("available"), "error": stored.get("error") or None},
         "live": {"available": entries is not None, "error": live_error},
         "sessions": sessions,
     }
@@ -571,6 +826,13 @@ def report_text(report: dict) -> str:
              f"7-day    {limit_text(limits['seven_day'], now)}"]
     if limits.get("spend_limit"):
         lines.append(f"spend    {limit_text(limits['spend_limit'], now)}")
+    for m in report.get("model_limits") or []:
+        text = f"{m['display_name'][:8]:<8} {limit_text(m, now)}"
+        if not m["expired"] and m["weekly_used"] is not None and m["weekly_allowance"] is not None:
+            text += f"  ({m['weekly_used']:.0f} of its {m['weekly_allowance']:.0f} points of the 7-day limit)"
+        lines.append(text + ("  (stale)" if m["stale"] else ""))
+    if as_dict(report.get("plan_usage")).get("error"):
+        lines.append(f"per-model limits unavailable: {report['plan_usage']['error']}")
     lines.append("")
     if not report["sessions"]:
         lines.append("no Claude Code session seen in the last 24 hours")
@@ -605,6 +867,10 @@ def status_line_text(status: dict, now: float) -> str:
     seven = as_dict(limits.get("seven_day"))
     if num(seven.get("used_percentage")) is not None:
         parts.append(f"7d {num(seven['used_percentage']):.0f}%")
+    # The per-model limits are not in the status line's JSON: the last ones `report` stored.
+    for m in model_limits(as_dict(read_json(plan_usage_path())), now):
+        if not m["expired"] and now - m["as_of"] < PLAN_USAGE_FRESH:
+            parts.append(f"{m['display_name']} {m['used_percentage']:.0f}%")
     return " · ".join(parts)
 
 
@@ -765,8 +1031,16 @@ def cmd_session_end(args) -> int:
     return 0
 
 
+def cmd_log(args) -> int:
+    if args.state is not None:
+        write_json_atomic(config_path(), {**as_dict(read_json(config_path())), "log": args.state == "on"},
+                          indent=2)
+    print(f"logging is {'on' if logging_enabled() else 'off'}: {log_path()}")
+    return 0
+
+
 def cmd_report(args) -> int:
-    report = build_report(listing=fetch_agents)
+    report = build_report(listing=fetch_agents, usage=None if args.no_fetch else refresh_plan_usage)
     if args.json:
         json.dump(report, sys.stdout)  # ASCII: readable whatever encoding the reader assumes
         sys.stdout.write("\n")
@@ -784,7 +1058,12 @@ def main(argv=None) -> int:
     sub.add_parser("session-end", help="Claude Code SessionEnd hook").set_defaults(func=cmd_session_end)
     p = sub.add_parser("report", help="plan limits and recent sessions")
     p.add_argument("--json", action="store_true", help="machine-readable, for widgets and scripts")
+    p.add_argument("--no-fetch", action="store_true",
+                   help="don't ask Claude Code for the per-model limits; show the stored ones")
     p.set_defaults(func=cmd_report)
+    p = sub.add_parser("log", help="keep every limit reading in readings.jsonl; without a word, say whether")
+    p.add_argument("state", nargs="?", choices=("on", "off"))
+    p.set_defaults(func=cmd_log)
     p = sub.add_parser("configure", help="add the status line and hook to Claude Code settings")
     p.add_argument("--command", help="how settings.json should invoke this script")
     p.set_defaults(func=lambda a: configure(a.command))

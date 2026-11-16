@@ -10,6 +10,29 @@ even with `-Print`. On Windows, also check that the helper finds an npm-installe
 Also never seen: what the app-server answers a signed-out account. The helper assumes an error,
 and reads any error but an unknown method as "sign-in required".
 
+## Per-model limits
+
+- **The `get_usage` answer is experimental** (Claude Code's own word). Only the answer of 2.1.325
+  for a Team account with a Fable limit has been seen: `model_scoped`, `weekly_scoped_shares`
+  and the `limits` array. Never seen: an account with `seven_day_opus` or `seven_day_sonnet`
+  (parsed and logged, shown nowhere), one with two per-model limits, an account without plan
+  limits (the code expects `rate_limits: null` and then asks only hourly), and what an older
+  Claude Code answers the request (the code expects a `control_response` with an error).
+- **The 5-hour and 7-day figures of that answer are only logged.** The report keeps taking them
+  from the status line. They could fill in when no session has answered for a while: today the
+  report then says "reset at 16:40, no reading since" although Claude Code could be asked.
+- **The widget's rows for other models than Fable** (a `Repeater` over `model_limits`) have
+  never had data, and can't be picked for the panel.
+- **The Windows tray** shows the Fable line in the menu only; it has not run, not even `-Print`.
+- **The Plasma row has only been rendered offscreen** (`FullView.qml` in a PySide6 `QQuickView`, with a live
+  report and with a made-up stale one). Not seen: the row in the real panel's popup, a click on it, the panel
+  showing `Fable`, and the settings dialog with `panelLimit` set to `fable`.
+- **The status line logs a reading only on a new response.** An idle session's status line re-runs with the
+  figures of its last response; after a usage reset that is the figure from before it. Logging "when a limit
+  changed" was tried and wrote two sessions' 86 % and 89 % as new beside the account's 40 %.
+- **Each read starts a Claude Code process** (about 1.5 s, 270 MB). `PLAN_USAGE_EVERY` is a
+  constant, not a setting.
+
 ## The panel figure
 
 - **A session's context as the panel figure.** Today only a plan limit can be clicked in the

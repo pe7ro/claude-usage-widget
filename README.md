@@ -59,6 +59,15 @@ Plasma widget ── every 30 s ──> claude-usage report --json ──> panel
 Windows tray  ── every 30 s ──> claude_usage.py report --json ──> icon + menu
 ```
 
+**The weekly limit of one model** (Fable's, on plans that have one) is not in the status line.
+Claude Code's `/usage` screen shows it, and a headless Claude Code hands out the same data as
+JSON: `report` starts `claude -p` with one `get_usage` control request, at most every 5 minutes
+(it takes about 1.5 s and 270 MB), and keeps the answer in `plan-usage.json` beside the session
+files. No model is called, nothing is added to the transcripts and no credentials file is read.
+Claude Code marks that answer's shape experimental, so a later version may change it: the
+report then says the per-model limits are unavailable and keeps the rest. Seen on 2.1.325.
+`report --no-fetch` shows the stored reading and never starts Claude Code.
+
 The plan limits are account-wide, and each session only reports them as of its own last
 response. So the report takes the window with the latest `resets_at`, and within it the newest
 reading. That reading is timed by the response it came from, not by when the status line last
@@ -132,6 +141,7 @@ The Windows code paths are covered by the tests on Linux, but haven't run on Win
 ```
 5-hour   34%  resets 16:40 (in 2h 13m)  as of 14:27
 7-day    12%  resets Mon 09:00 (in 4d 3h)  as of 14:27
+Fable    2%  resets Mon 09:00 (in 4d 3h)  as of 14:25  (1 of its 50 points of the 7-day limit)
 
 example-app                  Opus       810k free of 1M (81%)      ready 2m ago   ~/work/example-app
 api-server                   Sonnet     640k free of 1M (64%)      needs you (permission prompt)   ~/work/api-server
@@ -158,6 +168,13 @@ else may read it too:
 | &nbsp;&nbsp;`as_of` | when the response this reading came from ended |
 | &nbsp;&nbsp;`expired` | `resets_at` has passed: usage since then is unknown until the next response |
 | &nbsp;&nbsp;`session_id` | the session that reported it |
+| `limits.fable` | the weekly limit of the Fable models, `null` when the account has none or it hasn't been read. Fields as above without `session_id`, and: |
+| &nbsp;&nbsp;`as_of` | when Claude Code was asked |
+| &nbsp;&nbsp;`stale` | the last attempt to ask failed; the figure is the one from `as_of` |
+| &nbsp;&nbsp;`weekly_used`, `weekly_allowance` | this limit in points of the 7-day one: how many it has used and may use (`1` and `50`), or `null` |
+| &nbsp;&nbsp;`display_name`, `source` | Claude Code's label for the model (`Fable`); `usage` |
+| `model_limits[]` | every per-model weekly limit Claude Code lists, in the form of `limits.fable` (which is the one named Fable) |
+| `plan_usage` | `available`: whether the account has plan limits (`null` before the first answer); `error`: why the last attempt to ask failed, or `null` |
 | `live` | `available`: whether `claude agents --json` answered; `error`: why not, or `null` |
 | `sessions[]` | open sessions, sessions with a response in the last 24 hours, and ended ones for 6 hours after their end (or after their last response, when the end time is unknown). Those that need you come first, then active, idle, ended. Fields: `session_id`, `title`, `model`, `model_short`, `project_dir`, `cwd`, `cwd_display`, `context` (`size`, `used_percentage`, `remaining_percentage`, `free_tokens`, each `null` until measured), `cost_usd` (API-equivalent), `state` (`active`, `idle` after 30 min without a response, `ended`), `last_response_at`, `ended_at`, `end_reason`, `claude_version`, plus the fields below |
 | &nbsp;&nbsp;`live` | `true` while Claude Code lists the session as open, `false` once it doesn't (then `state` is `ended`, with `ended_at` `null` unless `SessionEnd` ran), `null` without the list |
@@ -166,6 +183,20 @@ else may read it too:
 | &nbsp;&nbsp;`kind` | `interactive` or `background`, `null` when not listed |
 
 The JSON is ASCII: other characters come `\u`-escaped.
+
+### Keep every reading
+
+The session files hold only each session's newest reading. `claude-usage log on` also appends
+every reading to `readings.jsonl` in the state folder (`claude-usage log` prints the path and
+whether it's on; `log off` stops it and keeps the file):
+
+- one line when a session gets a response: `t`, `source: "statusline"`,
+  `session`, `model`, `effort`, the session's `cost_usd`, `input_tokens` and `output_tokens`
+  so far, and `limits` (each window's `used_percentage` and `resets_at`);
+- one line each time Claude Code is asked for the per-model limits: `t`, `source: "usage"`,
+  `limits` (the 5-hour and 7-day figures of that answer) and `models`.
+
+No folder, title or prompt is written. The file is never pruned: about 150 bytes a line.
 
 ### Let Claude sessions watch the limits
 
@@ -189,13 +220,15 @@ The front matter at the top is for the memory form. It does no harm in the other
 - **Panel**: the limit picked in the popup (Claude Code's 5-hour limit to begin with), the
   percentage large over the time left until it resets (`34%` over `2h 13m`). Amber from 70 %,
   red from 90 %. `—` over `reset` once the window has reset, `—` over `no data` before the
-  first reading. The bottom line names any window but the 5-hour one (`7d · 4d 3h`, `spend`),
+  first reading. The bottom line names any window but the 5-hour one (`7d · 4d 3h`, `spend`, `Fable · 4d 3h`),
   and with Codex in use the service too (`Codex · 2h 13m`, `Codex 7d · 4d 3h`, or
   `Codex · stale` after a failed refresh). In a vertical panel the name gets a line of its
   own. An amber badge in the corner counts the sessions that need you (`9+` beyond nine). The
   tooltip names them.
 - **Popup**: the Codex 5-hour and 7-day limits, when in use, then Claude Code's, with reset
-  times, plus a spend limit if your organization's Claude apps gateway sets one. Click a limit
+  times, plus a spend limit if your organization's Claude apps gateway sets one and the
+  weekly Fable limit if the plan has one (with what it is of the 7-day limit: `1 of its 50
+  weekly points`; `stale` when Claude Code couldn't be asked). Click a limit
   to show it in the panel; the one shown there has an accent background. Then every open
   Claude Code session and every other one from the last 24 hours: title, model, the share of
   its context in use (large, amber and red like the limits), what's free (`840k free of 1M`),
@@ -243,7 +276,7 @@ optional helper is installed and signed in.
 in the notification area: blue, amber from 70 %, red from 90 %, `—` once the window has reset or
 before the first reading, `!` on a Claude error. Claude uses a square; Codex uses a circle. The
 tooltip names the selected service. A left or right click opens a menu with labeled limits from
-both services and the Claude sessions; hovering a session shows its folder and cost. The menu can
+both services (Claude's weekly Fable limit among them) and the Claude sessions; hovering a session shows its folder and cost. The menu can
 enable either service, select and save the icon source, and test availability. Codex refreshes
 about every 2 minutes. A failed refresh shows the last Codex reading as stale with a gray icon.
 It runs in Windows PowerShell 5.1, which comes with Windows 10 and 11, and needs nothing beyond
@@ -278,6 +311,8 @@ GNOME's Argos extension. Neither is built.
 - **Usage outside Claude Code may not show up until later.** Chats in claude.ai web or the desktop
   app likely count against the same plan limit (not confirmed from the Claude Code docs). If so,
   the report only sees them at the next Claude Code response.
+- **The Fable limit is up to 5 minutes old**, and is read only while something asks for a
+  report: a widget, or `claude-usage` in a terminal.
 - **A usage reset shows up with the next Claude Code response after it**, like any other change
   to the limits. A drop of less than 20 points waits until the last higher reading is 5 minutes
   old, as described above.

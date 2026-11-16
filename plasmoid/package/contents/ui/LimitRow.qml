@@ -21,6 +21,8 @@ MouseArea {
     property real criticalAt: 90
     property bool stale: false
     property bool selected: false  // the panel figure
+    property bool pickable: true   // false: a row that only shows, with no place in the panel
+    property string note: ""       // added to the line below the bar
     signal picked()
 
     readonly property bool reset: Fmt.isReset(limit, now)
@@ -30,11 +32,11 @@ MouseArea {
     readonly property int padding: Kirigami.Units.smallSpacing
 
     implicitHeight: column.implicitHeight + padding * 2
-    hoverEnabled: true
-    cursorShape: selected ? Qt.ArrowCursor : Qt.PointingHandCursor
-    onClicked: if (!selected) picked()
+    hoverEnabled: pickable
+    cursorShape: selected || !pickable ? Qt.ArrowCursor : Qt.PointingHandCursor
+    onClicked: if (pickable && !selected) picked()
 
-    QQC2.ToolTip.visible: !selected && containsMouse
+    QQC2.ToolTip.visible: pickable && !selected && containsMouse
     QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
     QQC2.ToolTip.text: "Click to show in the panel"
 
@@ -76,6 +78,7 @@ MouseArea {
         PlasmaComponents.Label {
             Layout.fillWidth: true
             text: (row.stale ? "stale · " : "") + Fmt.limitDetail(row.limit, row.now)
+                  + (row.note ? " · " + row.note : "")
             font: Kirigami.Theme.smallFont
             opacity: 0.7
             elide: Text.ElideRight

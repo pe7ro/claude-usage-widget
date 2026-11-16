@@ -31,7 +31,7 @@ PlasmoidItem {
     readonly property bool claudeSessions: showClaude && Plasmoid.configuration.showSessions
     readonly property bool showCodex: Plasmoid.configuration.showCodex
     // The panel figure: a service ("claude" | "codex") and one of its limits
-    // ("five_hour" | "seven_day" | "spend_limit"). Picked by clicking a limit in the popup.
+    // ("five_hour" | "seven_day" | "spend_limit" | "fable"). Picked by clicking a limit in the popup.
     readonly property string panelSource: Plasmoid.configuration.panelSource
     readonly property string panelLimit: Plasmoid.configuration.panelLimit
 
@@ -201,7 +201,8 @@ PlasmoidItem {
         windowTag: Fmt.windowTag(root.panelLimit)
         now: root.now
         failed: !root.selectedCodex && root.showClaude && root.error !== ""
-        stale: root.selectedCodex && root.codexReport !== null && root.codexError !== ""
+        stale: root.selectedCodex ? root.codexReport !== null && root.codexError !== ""
+                                  : !!root.panelReading && root.panelReading.stale === true
         service: root.selectedCodex ? "Codex" : "Claude"
         showService: root.codexSectionVisible || root.selectedCodex
         unavailableText: root.selectedCodex ? (!root.showCodex ? "disabled"

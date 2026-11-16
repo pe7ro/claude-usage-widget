@@ -32,6 +32,10 @@ ColumnLayout {
     signal limitPicked(string source, string limit)
 
     readonly property var limits: report && report.limits ? report.limits : ({})
+    // Limits of single models, which the status line doesn't have: claude-usage asks Claude Code
+    // for them every few minutes. Fable's has a row that can be picked; any other only shows.
+    readonly property var otherModelLimits: (report && report.model_limits ? report.model_limits : [])
+        .filter(m => m.display_name.toLowerCase() !== "fable")
     readonly property var codexLimits: codexReport && codexReport.limits ? codexReport.limits : ({})
     // The last reading is kept when a refresh fails; with none yet there's nothing to call stale.
     readonly property bool codexStale: codexReport !== null && codexError !== ""
@@ -121,6 +125,37 @@ ColumnLayout {
         now: full.now
         warnAt: full.warnAt
         criticalAt: full.criticalAt
+    }
+
+    LimitRow {
+        Layout.fillWidth: true
+        visible: full.claudeSectionVisible && !!full.limits.fable
+        label: "Fable · 7 days"
+        limit: full.limits.fable || null
+        note: Fmt.weeklyShare(full.limits.fable, full.now)
+        selected: full.panelSource === "claude" && full.panelLimit === "fable"
+        onPicked: full.limitPicked("claude", "fable")
+        now: full.now
+        warnAt: full.warnAt
+        criticalAt: full.criticalAt
+        stale: !!full.limits.fable && full.limits.fable.stale === true
+    }
+
+    Repeater {
+        model: full.claudeSectionVisible ? full.otherModelLimits : []
+
+        LimitRow {
+            required property var modelData
+            Layout.fillWidth: true
+            label: modelData.display_name + " · 7 days"
+            limit: modelData
+            note: Fmt.weeklyShare(modelData, full.now)
+            pickable: false
+            now: full.now
+            warnAt: full.warnAt
+            criticalAt: full.criticalAt
+            stale: modelData.stale === true
+        }
     }
 
     // Only behind a Claude apps gateway that sets a spend limit, never for Pro/Max. No setting
