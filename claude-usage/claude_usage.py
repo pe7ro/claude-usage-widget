@@ -614,6 +614,11 @@ def fetch_plan_usage() -> tuple[dict | None, str | None]:
     A headless `claude -p` reads one control request from stdin, answers it and exits when stdin
     closes. `skip_behaviors` leaves out its scan of the week's transcripts; nothing is sent to a
     model, and `--no-session-persistence` keeps the run from leaving a transcript.
+
+    `--strict-mcp-config` with no `--mcp-config` starts no MCP server. Without it every run
+    connects to all of them and, near an OAuth token's expiry, refreshes it; the run exits as soon
+    as it has answered, sometimes after the server rotated the refresh token and before the new one
+    was saved, which loses that server's login (seen with GitLab, whose tokens last two hours).
     """
     command = claude_command()
     if command is None:
@@ -625,7 +630,7 @@ def fetch_plan_usage() -> tuple[dict | None, str | None]:
         cwd.mkdir(parents=True, exist_ok=True, mode=0o700)
         done = subprocess.run(
             [command, "-p", "--input-format", "stream-json", "--output-format", "stream-json",
-             "--verbose", "--no-session-persistence"],
+             "--verbose", "--no-session-persistence", "--strict-mcp-config"],
             input=(json.dumps(request) + "\n").encode("utf-8"), capture_output=True,
             timeout=PLAN_USAGE_TIMEOUT, cwd=cwd,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

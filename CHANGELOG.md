@@ -3,6 +3,14 @@
 The version is the Plasma widget's (`plasmoid/package/metadata.json`). It also covers the
 `claude-usage` and `codex-usage` commands and the Windows tray.
 
+## Unreleased
+
+- **`claude-usage report` no longer logs you out of MCP servers.** Its headless `claude -p` now
+  runs with `--strict-mcp-config` and starts no MCP server. Before, each run every 5 minutes
+  connected to all of them, and near the expiry of a server's OAuth token it refreshed the token;
+  a run that exited right after answering could leave the rotated refresh token unsaved, and the
+  server then needed a new login (GitLab, 2026-11-19).
+
 ## 0.6.0 (2026-11-16)
 
 - **The weekly Fable limit.** `claude-usage report` asks Claude Code itself for the limits of

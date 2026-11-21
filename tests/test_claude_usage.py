@@ -376,6 +376,8 @@ class PlanUsage(Base):
         self.assertEqual(usage["models"][0]["display_name"], "Fable")
         argv = run.call_args.args[0]
         self.assertIn("--no-session-persistence", argv)
+        self.assertIn("--strict-mcp-config", argv)
+        self.assertNotIn("--mcp-config", argv)
         request = json.loads(run.call_args.kwargs["input"])
         self.assertEqual(request["request"], {"subtype": "get_usage", "skip_behaviors": True})
 
