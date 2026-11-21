@@ -63,6 +63,9 @@ def read_limits(command="codex", timeout=TIMEOUT):
     try:
         # shutil.which also finds the codex.cmd that npm installs on Windows, which Popen won't.
         argv = [shutil.which(command) or command] if isinstance(command, str) else list(command)
+        # Killing it afterwards can't cost an MCP login, as the headless `claude -p` once did: an
+        # app-server that starts no thread starts no MCP server (strace, codex-cli 0.171: it
+        # resolved and reached chatgpt.com only).
         proc = subprocess.Popen(argv + ["app-server"], stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                 text=True, encoding="utf-8", errors="replace", bufsize=1,
