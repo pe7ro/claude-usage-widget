@@ -3,8 +3,14 @@
 The version is the Plasma widget's (`plasmoid/package/metadata.json`). It also covers the
 `claude-usage` and `codex-usage` commands and the Windows tray.
 
-## Unreleased
+## 0.6.1 (2026-11-21)
 
+- **The Fable limit no longer vanishes for an hour after a wake-up.** On resume from suspend,
+  `claude-usage report` asked at once, and Claude Code answered without any plan limits
+  (likely because the network was not up yet). The report took that for an account without
+  them and asked again only an hour later. Now an answer without limits after one with them
+  counts as a failed refresh: the last reading stays, greyed and marked stale, and the next
+  try comes 5 minutes later. Only a second such answer in a row stops the readings.
 - **`claude-usage report` no longer logs you out of MCP servers.** Its headless `claude -p` now
   runs with `--strict-mcp-config` and starts no MCP server. Before, each run every 5 minutes
   connected to all of them, and near the expiry of a server's OAuth token it refreshed the token;

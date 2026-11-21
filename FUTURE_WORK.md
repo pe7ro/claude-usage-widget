@@ -16,8 +16,9 @@ and reads any error but an unknown method as "sign-in required".
   for a Team account with a Fable limit has been seen: `model_scoped`, `weekly_scoped_shares`
   and the `limits` array. Never seen: an account with `seven_day_opus` or `seven_day_sonnet`
   (parsed and logged, shown nowhere), one with two per-model limits, an account without plan
-  limits (the code expects `rate_limits: null` and then asks only hourly), and what an older
-  Claude Code answers the request (the code expects a `control_response` with an error).
+  limits (the code expects `rate_limits: null`, believes it after two such answers in a row and
+  then asks only hourly), and what an older Claude Code answers the request (the code expects a
+  `control_response` with an error).
 - **The 5-hour and 7-day figures of that answer are only logged.** The report keeps taking them
   from the status line. They could fill in when no session has answered for a while: today the
   report then says "reset at 16:40, no reading since" although Claude Code could be asked.

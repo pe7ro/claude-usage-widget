@@ -77,6 +77,9 @@ PLAN_USAGE_EVERY = 5 * 60
 PLAN_USAGE_TIMEOUT = 20
 # An account without plan limits (an API key, a cloud provider) is asked again only this often.
 PLAN_USAGE_RETRY_UNAVAILABLE = 3600
+# The error kept when an account that had plan limits is answered without them (see
+# refresh_plan_usage); a second such answer in a row means the account has none.
+PLAN_USAGE_NO_LIMITS = "Claude Code reported no plan limits"
 # A reading this old is no longer shown as current by the status line.
 PLAN_USAGE_FRESH = 3 * PLAN_USAGE_EVERY
 # The model whose limit gets a place of its own in the report (limits.fable).
@@ -658,6 +661,11 @@ def refresh_plan_usage(now: float, fetch=fetch_plan_usage) -> dict:
 
     The attempt is written down before asking, so a second report started meanwhile doesn't ask
     too. A failed attempt keeps the last answer and its time, with the error beside it.
+
+    An answer without plan limits right after one with them counts as a failed attempt too. Claude
+    Code gave that answer in the same second the machine woke from suspend, likely before the
+    network was up; stored as is, it hid the limits for PLAN_USAGE_RETRY_UNAVAILABLE. Only a
+    second such answer in a row says the account no longer has plan limits.
     """
     path = plan_usage_path()
     stored = as_dict(read_json(path))
@@ -672,6 +680,9 @@ def refresh_plan_usage(now: float, fetch=fetch_plan_usage) -> dict:
     except OSError:
         return stored
     usage, error = fetch()
+    if (usage is not None and not usage["available"] and stored.get("available") is True
+            and stored.get("error") != PLAN_USAGE_NO_LIMITS):
+        usage, error = None, PLAN_USAGE_NO_LIMITS
     if usage is None:
         stored["error"] = error
     else:

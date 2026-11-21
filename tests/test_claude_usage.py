@@ -365,6 +365,38 @@ class PlanUsage(Base):
         cu.refresh_plan_usage(NOW + cu.PLAN_USAGE_RETRY_UNAVAILABLE, fetch)
         self.assertEqual(len(calls), 2)
 
+    def test_answer_without_limits_after_a_reading_is_a_failed_refresh(self):
+        # As on waking from suspend: the next try comes after PLAN_USAGE_EVERY, not an hour.
+        empty = {"available": False, "windows": {}, "models": []}
+        cu.refresh_plan_usage(NOW, lambda: (self.usage(), None))
+        later = NOW + cu.PLAN_USAGE_EVERY
+        report = cu.build_report(later, usage=lambda now: cu.refresh_plan_usage(now, lambda: (empty, None)))
+        fable = report["limits"]["fable"]
+        self.assertEqual((fable["used_percentage"], fable["as_of"]), (2, NOW))
+        self.assertTrue(fable["stale"])
+        self.assertEqual(report["plan_usage"], {"available": True, "error": cu.PLAN_USAGE_NO_LIMITS})
+        report = cu.build_report(later + cu.PLAN_USAGE_EVERY,
+                                 usage=lambda now: cu.refresh_plan_usage(now, lambda: (self.usage(), None)))
+        self.assertFalse(report["limits"]["fable"]["stale"])
+        self.assertIsNone(report["plan_usage"]["error"])
+
+    def test_two_answers_without_limits_mean_none(self):
+        calls = []
+
+        def fetch():
+            calls.append(1)
+            return {"available": False, "windows": {}, "models": []}, None
+
+        cu.refresh_plan_usage(NOW, lambda: (self.usage(), None))
+        cu.refresh_plan_usage(NOW + cu.PLAN_USAGE_EVERY, fetch)
+        stored = cu.refresh_plan_usage(NOW + 2 * cu.PLAN_USAGE_EVERY, fetch)
+        self.assertEqual(len(calls), 2)
+        self.assertIs(stored["available"], False)
+        self.assertEqual(stored["models"], [])
+        self.assertIsNone(stored["error"])
+        cu.refresh_plan_usage(NOW + 3 * cu.PLAN_USAGE_EVERY, fetch)
+        self.assertEqual(len(calls), 2)
+
     def test_fetch_reads_the_control_response(self):
         lines = [json.dumps({"type": "system", "subtype": "init"}), "not json",
                  json.dumps({"type": "control_response", "response": {
