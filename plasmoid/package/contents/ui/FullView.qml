@@ -251,8 +251,8 @@ ColumnLayout {
         Layout.topMargin: Kirigami.Units.largeSpacing
         text: ["Click a limit to show it in the panel.",
                !full.claudeSectionVisible ? ""
-               : full.sessionsVisible ? "Claude limits and context update whenever a Claude Code session gets a response, session states every 30 s. Plan limits need a claude.ai Pro or Max login."
-               : "Claude limits update whenever a Claude Code session gets a response. Plan limits need a claude.ai Pro or Max login.",
+               : full.sessionsVisible ? "Claude limits update with each Claude Code response and every 5 minutes, context with each response, session states every 30 s. Plan limits need a claude.ai Pro or Max login."
+               : "Claude limits update with each Claude Code response and every 5 minutes. Plan limits need a claude.ai Pro or Max login.",
                full.codexSectionVisible ? "Codex limits update about every 2 minutes and whenever this opens." : "",
                "Reset times are local."].filter(t => t !== "").join(" ")
         visible: full.claudeSectionVisible || full.codexSectionVisible

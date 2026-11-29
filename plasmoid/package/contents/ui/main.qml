@@ -16,8 +16,9 @@ import "format.js" as Fmt
 PlasmoidItem {
     id: root
 
-    // The data only changes when a Claude Code session gets a response, so polling faster buys
-    // nothing; the countdowns are recomputed from the clock on the same tick.
+    // The data only changes when a Claude Code session gets a response or the report asks Claude
+    // Code (at most every 5 minutes), so polling faster buys nothing; the countdowns are
+    // recomputed from the clock on the same tick.
     readonly property int pollMs: 30 * 1000
     readonly property int codexPollMs: 120 * 1000
     readonly property real warnAt: 70

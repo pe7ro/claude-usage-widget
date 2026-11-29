@@ -434,6 +434,71 @@ class PlanUsage(Base):
         self.assertNotIn("Fable", cu.status_line_text(FULL, NOW + cu.PLAN_USAGE_FRESH))
 
 
+class UsageWindows(Base):
+    """The 5-hour and 7-day figures of the `get_usage` answer, one more reading beside the status
+    lines'. Headless sessions run no status line, so without it an expired reading would stay."""
+
+    usage = PlanUsage.usage
+
+    def ask(self, at, five_used, five_reset):
+        five = {"utilization": five_used, "resets_at": five_reset}
+        cu.refresh_plan_usage(at, lambda: (self.usage(five_hour=five), None), every=0)
+
+    def test_an_answer_after_a_reset_replaces_the_expired_reading(self):
+        cu.record_status(with_limits(FULL, five=(88.0, FIVE_RESET)), NOW)
+        self.ask(FIVE_RESET + 60, 0, None)  # no window open: Claude Code names no reset time
+        report = cu.build_report(FIVE_RESET + 120)
+        five = report["limits"]["five_hour"]
+        self.assertEqual((five["used_percentage"], five["resets_at"], five["as_of"]), (0, None, FIVE_RESET + 60))
+        self.assertEqual((five["session_id"], five["source"], five["expired"]), (None, "usage", False))
+        self.assertIn("5-hour   0%", cu.report_text(report))
+        # an answer from before the reset doesn't hide it
+        self.ask(FIVE_RESET - 60, 88, FIVE_RESET)
+        self.assertTrue(cu.build_report(FIVE_RESET + 120)["limits"]["five_hour"]["expired"])
+
+    def test_within_a_window_the_answer_counts_like_a_session(self):
+        cu.record_status(with_limits(status(session_id="a"), five=(40.0, FIVE_RESET)), NOW - 120)
+        self.ask(NOW, 90, FIVE_RESET)  # headless sessions used what the status line can't see
+        five = cu.build_report(NOW)["limits"]["five_hour"]
+        self.assertEqual((five["used_percentage"], five["source"]), (90, "usage"))
+        self.ask(NOW, 30, FIVE_RESET)  # concurrent and lower: a late answer, not a reset
+        self.assertEqual(cu.build_report(NOW)["limits"]["five_hour"]["used_percentage"], 40.0)
+        later = NOW + cu.CONCURRENT + 1
+        cu.record_status(with_limits(status(session_id="a", prompt_id="p2"), five=(45.0, FIVE_RESET)), later)
+        five = cu.build_report(later)["limits"]["five_hour"]
+        self.assertEqual((five["used_percentage"], five["source"], five["session_id"]), (45.0, "statusline", "a"))
+
+    def test_a_window_opened_after_the_answer_wins(self):
+        self.ask(NOW - 600, 0, None)
+        cu.record_status(with_limits(FULL, five=(5.0, FIVE_RESET)), NOW)
+        self.assertEqual(cu.build_report(NOW)["limits"]["five_hour"]["used_percentage"], 5.0)
+
+    def test_fresh_asks_once_a_minute(self):
+        calls = []
+
+        def fetch():
+            calls.append(1)
+            return self.usage(), None
+
+        cu.refresh_plan_usage(NOW, fetch)
+        cu.refresh_plan_usage(NOW + cu.PLAN_USAGE_FRESH_EVERY - 1, fetch, every=cu.PLAN_USAGE_FRESH_EVERY)
+        self.assertEqual(len(calls), 1)
+        cu.refresh_plan_usage(NOW + cu.PLAN_USAGE_FRESH_EVERY, fetch, every=cu.PLAN_USAGE_FRESH_EVERY)
+        self.assertEqual(len(calls), 2)
+
+    def test_fresh_on_the_command_line(self):
+        cu.refresh_plan_usage(cu.time.time() - 30, lambda: (self.usage(), None))
+        before = json.loads(cu.plan_usage_path().read_text())["attempted_at"]
+        run_main(["report", "--json", "--fresh"], "")  # asked 30 s ago: not again
+        self.assertEqual(json.loads(cu.plan_usage_path().read_text())["attempted_at"], before)
+        cu.refresh_plan_usage(cu.time.time() - 61, lambda: (self.usage(), None), every=0)
+        code, out, _ = run_main(["report", "--json", "--fresh"], "")
+        self.assertEqual(code, 0)
+        self.assertIn("can't run", json.loads(out)["plan_usage"]["error"])  # it asked (no claude here)
+        with self.assertRaises(SystemExit):
+            run_main(["report", "--fresh", "--no-fetch"], "")
+
+
 class Log(Base):
     def lines(self):
         path = cu.log_path()

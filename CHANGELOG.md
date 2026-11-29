@@ -3,6 +3,18 @@
 The version is the Plasma widget's (`plasmoid/package/metadata.json`). It also covers the
 `claude-usage` and `codex-usage` commands and the Windows tray.
 
+## 0.7.0 (2026-11-29)
+
+- **The 5-hour and 7-day limits stay current while only headless sessions run.** The report took
+  them from the status line alone, which `claude -p` sessions don't run, so it could keep showing
+  an expired reading long after the reset. Claude Code's own `get_usage` answer, asked every 5
+  minutes, now counts as one more reading, timed by when Claude Code was asked, and a reading of
+  a window that had reset by then gives way to it. `limits.five_hour` and `.seven_day` gain
+  `source` (`statusline` or `usage`); `session_id` is `null` for the answer; `version` stays `1`.
+- **`claude-usage report --fresh`** asks Claude Code unless it was asked in the last minute, rather
+  than 5 minutes: for a script about to start something costly.
+- Plasma widget: the popup's footer says the limits also update every 5 minutes.
+
 ## 0.6.1 (2026-11-21)
 
 - **The Fable limit no longer vanishes for an hour after a wake-up.** On resume from suspend,

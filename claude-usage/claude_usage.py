@@ -19,10 +19,12 @@ working, waiting for the user, or ready for the next prompt.
   claude_usage.py configure             add the two commands above to ~/.claude/settings.json
   claude_usage.py unconfigure           remove them again
 
-The status line has the 5-hour and 7-day limits only. A limit of one model (the weekly Fable
-limit) is read by asking Claude Code itself, as its /usage screen does: `report` sends a headless
-`claude -p` one `get_usage` control request, at most every five minutes, and keeps the answer in
-plan-usage.json. No model is called and no credentials file is read.
+The status line has the 5-hour and 7-day limits only, as of each session's last response. A limit
+of one model (the weekly Fable limit) is read by asking Claude Code itself, as its /usage screen
+does: `report` sends a headless `claude -p` one `get_usage` control request, at most every five
+minutes (`report --fresh`: once a minute), and keeps the answer in plan-usage.json. No model is
+called and no credentials file is read. That answer's 5-hour and 7-day figures count as one more
+reading beside the status lines', so the report stays current while only headless sessions run.
 
 Standard library only, Python 3.10+, Linux, macOS and Windows. Files live in
 $XDG_STATE_HOME/claude-usage/sessions/<session_id>.json, on Windows in
@@ -74,6 +76,9 @@ LIMIT_WINDOWS = ("five_hour", "seven_day", "spend_limit")
 # The per-model limits are asked for at most this often: each time starts a Claude Code process
 # (about 1.5 s and 270 MB, measured with 2.1.325), and the widget asks for a report every 30 s.
 PLAN_USAGE_EVERY = 5 * 60
+# `report --fresh` asks again once the last attempt is this old: for a script about to start
+# something costly, which wants a newer figure than PLAN_USAGE_EVERY gives.
+PLAN_USAGE_FRESH_EVERY = 60
 PLAN_USAGE_TIMEOUT = 20
 # An account without plan limits (an API key, a cloud provider) is asked again only this often.
 PLAN_USAGE_RETRY_UNAVAILABLE = 3600
@@ -449,8 +454,18 @@ def agents_by_session(entries: list) -> dict[str, dict]:
 
 # --- reading -----------------------------------------------------------------------------------
 
-def best_limit(name: str, records: dict[str, dict], now: float) -> dict | None:
-    """The current reading of one limit window across all sessions.
+def usage_reading(name: str, stored: dict) -> tuple | None:
+    """Claude Code's answer about one window as a reading: no session, timed by when it was asked."""
+    fetched = num(stored.get("fetched_at"))
+    window = as_dict(as_dict(stored.get("windows")).get(name))
+    used = num(window.get("used_percentage"))
+    if fetched is None or used is None:
+        return None
+    return None, used, num(window.get("resets_at")), fetched
+
+
+def best_limit(name: str, records: dict[str, dict], now: float, stored: dict | None = None) -> dict | None:
+    """The current reading of one limit window across all sessions and Claude Code's own answer.
 
     Every session sees the same account-wide limit, each as of its own last response. The newest
     window is the one with the latest resets_at. Within one window usage normally only goes up,
@@ -458,6 +473,12 @@ def best_limit(name: str, records: dict[str, dict], now: float) -> dict | None:
     readings taken within CONCURRENT of it, the highest. Unless the newest is USAGE_RESET_DROP
     below that highest: then it is a reset, and wins. (A smaller reset shows up once the higher
     reading is CONCURRENT old; a late report that far below the rest would show until the next.)
+
+    The answer to `get_usage` (`stored`, see refresh_plan_usage) is one more reading, timed by when
+    Claude Code was asked. Headless sessions run no status line, so while only they run it is the
+    only new reading there is. It knows the account as of that time: a status line reading of a
+    window that had reset by then is out of date, even when the answer names no window at all
+    (`resets_at` null: none is open).
     """
     readings = []
     for session_id, rec in records.items():
@@ -466,6 +487,9 @@ def best_limit(name: str, records: dict[str, dict], now: float) -> dict | None:
         if used is not None:
             readings.append((session_id, used, num(window.get("resets_at")),
                              num(window.get("seen_at")) or 0.0))
+    asked = usage_reading(name, as_dict(stored))
+    if asked is not None:
+        readings = [r for r in readings if r[2] is None or r[2] > asked[3]] + [asked]
     if not readings:
         return None
     newest_reset = max(r[2] or 0.0 for r in readings)
@@ -482,6 +506,7 @@ def best_limit(name: str, records: dict[str, dict], now: float) -> dict | None:
         "as_of": seen_at,
         "expired": resets_at is not None and resets_at <= now,
         "session_id": session_id,
+        "source": "statusline" if session_id is not None else "usage",
     }
 
 
@@ -656,8 +681,10 @@ def fetch_plan_usage() -> tuple[dict | None, str | None]:
     return None, "claude answered nothing to the usage request"
 
 
-def refresh_plan_usage(now: float, fetch=fetch_plan_usage) -> dict:
-    """The stored per-model limits, asked for again when they are PLAN_USAGE_EVERY old.
+def refresh_plan_usage(now: float, fetch=fetch_plan_usage, every: float | None = None) -> dict:
+    """The stored plan limits, asked for again when they are PLAN_USAGE_EVERY old (`every`, when
+    given: `report --fresh` asks once the last attempt is PLAN_USAGE_FRESH_EVERY old, even for an
+    account without plan limits).
 
     The attempt is written down before asking, so a second report started meanwhile doesn't ask
     too. A failed attempt keeps the last answer and its time, with the error beside it.
@@ -671,6 +698,7 @@ def refresh_plan_usage(now: float, fetch=fetch_plan_usage) -> dict:
     stored = as_dict(read_json(path))
     attempted = num(stored.get("attempted_at")) or 0.0
     wait = PLAN_USAGE_RETRY_UNAVAILABLE if stored.get("available") is False else PLAN_USAGE_EVERY
+    wait = wait if every is None else every
     if 0 <= now - attempted < wait:
         return stored
     stored = {"version": RECORD_VERSION, "fetched_at": None, "available": None, "windows": {},
@@ -768,7 +796,7 @@ def build_report(now: float | None = None, listing=None, usage=None) -> dict:
     return {
         "version": RECORD_VERSION,
         "generated_at": now,
-        "limits": {**{name: best_limit(name, records, now) for name in LIMIT_WINDOWS},
+        "limits": {**{name: best_limit(name, records, now, stored) for name in LIMIT_WINDOWS},
                    FABLE: next((m for m in models if m["display_name"].lower() == FABLE), None)},
         "model_limits": models,
         "plan_usage": {"available": stored.get("available"), "error": stored.get("error") or None},
@@ -1056,7 +1084,13 @@ def cmd_log(args) -> int:
 
 
 def cmd_report(args) -> int:
-    report = build_report(listing=fetch_agents, usage=None if args.no_fetch else refresh_plan_usage)
+    if args.no_fetch:
+        usage = None
+    elif args.fresh:
+        usage = lambda now: refresh_plan_usage(now, every=PLAN_USAGE_FRESH_EVERY)
+    else:
+        usage = refresh_plan_usage
+    report = build_report(listing=fetch_agents, usage=usage)
     if args.json:
         json.dump(report, sys.stdout)  # ASCII: readable whatever encoding the reader assumes
         sys.stdout.write("\n")
@@ -1074,8 +1108,11 @@ def main(argv=None) -> int:
     sub.add_parser("session-end", help="Claude Code SessionEnd hook").set_defaults(func=cmd_session_end)
     p = sub.add_parser("report", help="plan limits and recent sessions")
     p.add_argument("--json", action="store_true", help="machine-readable, for widgets and scripts")
-    p.add_argument("--no-fetch", action="store_true",
-                   help="don't ask Claude Code for the per-model limits; show the stored ones")
+    fetching = p.add_mutually_exclusive_group()
+    fetching.add_argument("--no-fetch", action="store_true",
+                          help="don't ask Claude Code for its plan limits; show the stored ones")
+    fetching.add_argument("--fresh", action="store_true",
+                          help="ask Claude Code unless it was asked in the last minute, not 5 minutes")
     p.set_defaults(func=cmd_report)
     p = sub.add_parser("log", help="keep every limit reading in readings.jsonl; without a word, say whether")
     p.add_argument("state", nargs="?", choices=("on", "off"))

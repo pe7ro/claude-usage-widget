@@ -19,9 +19,6 @@ and reads any error but an unknown method as "sign-in required".
   limits (the code expects `rate_limits: null`, believes it after two such answers in a row and
   then asks only hourly), and what an older Claude Code answers the request (the code expects a
   `control_response` with an error).
-- **The 5-hour and 7-day figures of that answer are only logged.** The report keeps taking them
-  from the status line. They could fill in when no session has answered for a while: today the
-  report then says "reset at 16:40, no reading since" although Claude Code could be asked.
 - **The widget's rows for other models than Fable** (a `Repeater` over `model_limits`) have
   never had data, and can't be picked for the panel.
 - **The Windows tray** shows the Fable line in the menu only; it has not run, not even `-Print`.
@@ -33,6 +30,13 @@ and reads any error but an unknown method as "sign-in required".
   changed" was tried and wrote two sessions' 86 % and 89 % as new beside the account's 40 %.
 - **Each read starts a Claude Code process** (about 1.5 s, 270 MB). `PLAN_USAGE_EVERY` is a
   constant, not a setting.
+- **No real lock around the ask.** `refresh_plan_usage` writes `attempted_at` before asking, so a
+  report started meanwhile doesn't ask too: when 20 reports are started at once, only one of
+  them runs `claude -p`. Two reports that read the file in the same
+  instant would still both ask, and a `report --fresh` that comes while another report is asking
+  gets the answer from before, not the one being asked for. A lock (`fcntl` on Linux and macOS,
+  `msvcrt` on Windows) would close both: a plain report skips while it is held, `--fresh` waits
+  for it and then reads the new answer.
 
 ## The panel figure
 

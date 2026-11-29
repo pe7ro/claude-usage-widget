@@ -66,7 +66,8 @@ JSON: `report` starts `claude -p` with one `get_usage` control request, at most 
 files. No model is called, nothing is added to the transcripts and no credentials file is read.
 Claude Code marks that answer's shape experimental, so a later version may change it: the
 report then says the per-model limits are unavailable and keeps the rest. Seen on 2.1.325.
-`report --no-fetch` shows the stored reading and never starts Claude Code.
+`report --no-fetch` shows the stored reading and never starts Claude Code; `report --fresh` asks
+unless Claude Code was asked in the last minute, for a script about to start something costly.
 
 The plan limits are account-wide, and each session only reports them as of its own last
 response. So the report takes the window with the latest `resets_at`, and within it the newest
@@ -80,6 +81,12 @@ points below the highest counts as a reset and wins at once. A smaller drop show
 higher reading is 5 minutes old. Claude Code drops a window from
 its JSON once `resets_at` passes; the last reading is kept so the report can say "reset at
 12:00" rather than "no data".
+
+The `get_usage` answer has the 5-hour and 7-day figures too, and the report counts it as one
+more reading, timed by when Claude Code was asked. Headless sessions (`claude -p`) run no status
+line, so while only they run, that answer is the only new reading. It knows the account as of
+when it was asked: a status line reading of a window that had reset by then gives way to it, also
+when the answer names no window (none is open: `0%` with no reset time).
 
 Which sessions are still open, and what each is doing, comes from `claude agents --json`. The
 [docs](https://code.claude.com/docs/en/agent-view) call it the supported way to read session
@@ -165,9 +172,10 @@ else may read it too:
 | `limits.five_hour`, `.seven_day`, `.spend_limit` | `null` before the first reading, else: |
 | &nbsp;&nbsp;`used_percentage` | 0–100 |
 | &nbsp;&nbsp;`resets_at` | when the window resets, or `null` |
-| &nbsp;&nbsp;`as_of` | when the response this reading came from ended |
-| &nbsp;&nbsp;`expired` | `resets_at` has passed: usage since then is unknown until the next response |
-| &nbsp;&nbsp;`session_id` | the session that reported it |
+| &nbsp;&nbsp;`as_of` | when the response this reading came from ended, or when Claude Code was asked |
+| &nbsp;&nbsp;`expired` | `resets_at` has passed: usage since then is unknown until the next reading |
+| &nbsp;&nbsp;`session_id` | the session that reported it, `null` for Claude Code's `get_usage` answer |
+| &nbsp;&nbsp;`source` | `statusline` (a session's response) or `usage` (the `get_usage` answer) |
 | `limits.fable` | the weekly limit of the Fable models, `null` when the account has none or it hasn't been read. Fields as above without `session_id`, and: |
 | &nbsp;&nbsp;`as_of` | when Claude Code was asked |
 | &nbsp;&nbsp;`stale` | the last attempt to ask failed; the figure is the one from `as_of` |
@@ -306,15 +314,17 @@ GNOME's Argos extension. Neither is built.
 
 ## Good to know
 
-- **The figures update only when a Claude Code session gets a response.** With nothing running,
-  the report shows the last reading and says when it was taken ("as of 10:07").
+- **The figures update when a Claude Code session gets a response, or when the report asks
+  Claude Code** (at most every 5 minutes, and only while something asks for a report: a widget,
+  or `claude-usage` in a terminal or a script). Otherwise the report shows the last reading and
+  says when it was taken ("as of 10:07").
 - **Usage outside Claude Code may not show up until later.** Chats in claude.ai web or the desktop
   app likely count against the same plan limit (not confirmed from the Claude Code docs). If so,
   the report only sees them at the next Claude Code response.
 - **The Fable limit is up to 5 minutes old**, and is read only while something asks for a
   report: a widget, or `claude-usage` in a terminal.
-- **A usage reset shows up with the next Claude Code response after it**, like any other change
-  to the limits. A drop of less than 20 points waits until the last higher reading is 5 minutes
+- **A usage reset shows up with the next reading after it** (a response, or the next answer to
+  `get_usage`), like any other change to the limits. A drop of less than 20 points waits until the last higher reading is 5 minutes
   old, as described above.
 - **A status line hides the footer's keyboard hints** (`esc to interrupt`, `? for shortcuts`).
   This happens even though this one prints nothing.
