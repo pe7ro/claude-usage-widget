@@ -37,6 +37,9 @@ and reads any error but an unknown method as "sign-in required".
   gets the answer from before, not the one being asked for. A lock (`fcntl` on Linux and macOS,
   `msvcrt` on Windows) would close both: a plain report skips while it is held, `--fresh` waits
   for it and then reads the new answer.
+- **Two identical `usage` lines in `readings.jsonl`**, rarely, with the same `t` to the
+  millisecond. `t` is the time a report started, so two reports would differ: more likely one
+  answer written twice. Not explained: `append_reading` writes once per answer.
 
 ## The panel figure
 
