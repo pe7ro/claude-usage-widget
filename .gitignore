@@ -1,6 +1,2 @@
 .idea/
 **/__pycache__/
-
-# Exported agent conversations: Claude Code's /export (YYYY-MM-DD-HHMMSS-<slug>.txt), Codex sessions
-/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*.txt
-/codex-session-*.md
