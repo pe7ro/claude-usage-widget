@@ -118,7 +118,7 @@ KCM.SimpleKCM {
         QQC2.CheckBox {
             id: panelIndicator
             Kirigami.FormData.label: "Panel:"
-            text: "Show how many sessions need you"
+            text: "Show how many sessions need you, or else are finished"
             enabled: claudeSessions.checked && showActivity.checked
         }
         QQC2.Label {

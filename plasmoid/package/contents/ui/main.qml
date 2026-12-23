@@ -40,8 +40,8 @@ PlasmoidItem {
     property string error: ""
     property var codexReport: null
     property string codexError: ""
-    // Sessions that need you and were clicked in the popup, as Fmt.seenKey: they no longer count
-    // until they need you again. Kept in memory only.
+    // Sessions that need you or are finished and were clicked in the popup, as Fmt.seenKey: they
+    // no longer count until they wait for you again. Kept in memory only.
     property var seen: ({})
     property real now: Date.now() / 1000
 
@@ -55,7 +55,8 @@ PlasmoidItem {
         var source = selectedCodex ? (showCodex ? codexReport : null) : (showClaude ? report : null)
         return source && source.limits ? source.limits[panelLimit] || null : null
     }
-    readonly property int needsYou: showActivity && claudeSessions ? Fmt.needsYouCount(report, seen) : 0
+    readonly property int needsYou: showActivity && claudeSessions ? Fmt.needingYou(report, seen).length : 0
+    readonly property int finished: showActivity && claudeSessions ? Fmt.finished(report, seen).length : 0
     // The executable engine runs this through a shell. Plasma's own PATH may lack ~/.local/bin,
     // where claude-usage/install.sh puts the command.
     readonly property string command: 'PATH="$HOME/.local/bin:$PATH" claude-usage report --json'
@@ -80,10 +81,10 @@ PlasmoidItem {
         seen = next
     }
 
-    // Forgets sessions that no longer need you, or need you again for something new.
+    // Forgets sessions that no longer wait for you, or wait again after something new.
     function forgetStaleSeen() {
         var keep = {}
-        Fmt.needingYou(report, null).forEach(function (s) {
+        Fmt.unseen(report, null, Fmt.canMarkSeen).forEach(function (s) {
             var key = Fmt.seenKey(s)
             if (seen[key])
                 keep[key] = true
@@ -213,6 +214,7 @@ PlasmoidItem {
         criticalAt: root.criticalAt
         dotEnabled: root.claudeSessions && root.showActivity && root.panelIndicator
         needsYou: root.needsYou
+        finished: root.finished
         onActivated: root.expanded = !root.expanded
     }
 

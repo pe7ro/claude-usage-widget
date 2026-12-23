@@ -131,6 +131,8 @@ function tooltip(report, now, error, showActivity, seen) {
         needingYou(report, seen).forEach(function (s) {
             lines.push("Needs you: " + s.title + (s.waiting_for ? " (" + s.waiting_for + ")" : ""))
         })
+    if (showActivity)
+        finished(report, seen).forEach(function (s) { lines.push("Finished: " + s.title) })
     return lines.join("\n")
 }
 
@@ -190,7 +192,7 @@ function sessionState(session, now, showActivity, seen) {
     if (activity === "needs_input")
         return seen ? "needs you · seen" : "needs you"
     if (activity === "ready")
-        return "ready · " + age
+        return "ready · " + age + (seen ? " · seen" : "")
     return session.state === "idle" ? "idle · " + age : age
 }
 
@@ -211,22 +213,39 @@ function needsYouLine(session) {
     return waitingForText[why] || "Waiting for: " + why
 }
 
-// Identifies one wait: a session that needs you again after a new response, or for another
-// reason, gets a new key and counts again even if the last wait was marked seen.
+function needsYou(session) {
+    return !!session && session.state !== "ended" && session.activity === "needs_input"
+}
+
+// Has answered and is ready for the next prompt. A session that never got a prompt, as after
+// /clear, is ready too, but has finished nothing: its cost is 0.
+function isFinished(session) {
+    return !!session && session.state !== "ended" && session.activity === "ready" && session.cost_usd > 0
+}
+
+// The sessions the panel badge counts, and a click marks as seen.
+function canMarkSeen(session) {
+    return needsYou(session) || isFinished(session)
+}
+
+// Identifies one wait: a session that waits again after a new response, or for another reason,
+// gets a new key and counts again even if the last wait was marked seen.
 function seenKey(session) {
-    return session.session_id + "|" + session.last_response_at + "|" + (session.waiting_for || "")
+    return [session.session_id, session.last_response_at, session.activity, session.waiting_for || ""].join("|")
 }
 
-// The sessions that need you, less those marked seen (`seen`: seenKey -> true, or null).
-function needingYou(report, seen) {
+// The sessions that pass `test`, less those marked seen (`seen`: seenKey -> true, or null).
+function unseen(report, seen, test) {
     var sessions = report && report.sessions ? report.sessions : []
-    return sessions.filter(function (s) {
-        return s.state !== "ended" && s.activity === "needs_input" && !(seen && seen[seenKey(s)])
-    })
+    return sessions.filter(function (s) { return test(s) && !(seen && seen[seenKey(s)]) })
 }
 
-function needsYouCount(report, seen) {
-    return needingYou(report, seen).length
+function needingYou(report, seen) {
+    return unseen(report, seen, needsYou)
+}
+
+function finished(report, seen) {
+    return unseen(report, seen, isFinished)
 }
 
 // The panel badge: 1 to 9, then "9+".

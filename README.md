@@ -231,8 +231,9 @@ The front matter at the top is for the memory form. It does no harm in the other
   first reading. The bottom line names any window but the 5-hour one (`7d · 4d 3h`, `spend`, `Fable · 4d 3h`),
   and with Codex in use the service too (`Codex · 2h 13m`, `Codex 7d · 4d 3h`, or
   `Codex · stale` after a failed refresh). In a vertical panel the name gets a line of its
-  own. An amber badge in the corner counts the sessions that need you (`9+` beyond nine). The
-  tooltip names them.
+  own. An amber badge in the corner counts the sessions that need you (`9+` beyond nine). While
+  none does, a green one counts the finished sessions: those that have answered and are ready for
+  your next prompt. The tooltip names both.
 - **Popup**: the Codex 5-hour and 7-day limits, when in use, then Claude Code's, with reset
   times, plus a spend limit if your organization's Claude apps gateway sets one and the
   weekly Fable limit if the plan has one (with what it is of the 7-day limit: `1 of its 50
@@ -247,11 +248,12 @@ The front matter at the top is for the memory form. It does no harm in the other
   - green: ready for your next prompt;
   - grey: closed, or `cleared` when `/clear` started a new session in its place.
 
-  The row says the same in words. Click a session that needs you to mark it *seen*: it stops
-  counting in the badge and the tooltip until it needs you again, after a new response or for
-  another reason. Click again to undo. Seen marks last until plasmashell restarts. Drag the
-  popup's edge to resize it; Plasma remembers the size, but never taller than what there is to
-  show.
+  The row says the same in words. Click a session that needs you or is finished to mark it
+  *seen*: it stops counting in the badge and the tooltip until it waits for you again, after a
+  new response or for another reason. Click again to undo. A session that never got a prompt, as
+  after `/clear`, says *ready* over an empty bar and doesn't count as finished. Seen marks last
+  until plasmashell restarts. Drag the popup's edge to resize it; Plasma remembers the size, but
+  never taller than what there is to show.
 - **Settings** (right-click > *Configure Claude Usage*): show Claude Code's plan limits and
   sessions, its plan limits only, or nothing of Claude; show Codex or not; test each service's
   availability; show session states or not, list closed sessions or not, and control the panel

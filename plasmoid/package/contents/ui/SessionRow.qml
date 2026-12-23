@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 // One Claude Code session in the popup: which one, how much of its context is used, and (the
 // bar's color) whether it is working, needs you, is ready for your next prompt, or was closed.
-// A session that needs you can be clicked: marked seen, it no longer counts in the panel.
+// A session that needs you or is finished can be clicked: marked seen, it no longer counts in the
+// panel.
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
@@ -26,9 +27,10 @@ MouseArea {
 
     readonly property var ctx: session && session.context ? session.context : ({})
     readonly property string activity: Fmt.activityLevel(session, showActivity)
-    readonly property bool clickable: activity === "needs_input"
+    readonly property bool clickable: showActivity && Fmt.canMarkSeen(session)
     readonly property color textColor: Kirigami.Theme.textColor
     readonly property color amber: Kirigami.Theme.neutralTextColor
+    readonly property color green: Qt.darker(Kirigami.Theme.positiveTextColor, 1.2)
     readonly property color highlight: Kirigami.Theme.highlightColor
 
     implicitHeight: column.implicitHeight
@@ -39,7 +41,9 @@ MouseArea {
 
     QQC2.ToolTip.visible: clickable && containsMouse
     QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-    QQC2.ToolTip.text: seen ? "Click to count it as needing you again" : "Click to mark as seen"
+    QQC2.ToolTip.text: !seen ? "Click to mark as seen"
+                     : activity === "needs_input" ? "Click to count it as needing you again"
+                     : "Click to count it as finished again"
 
     Rectangle {
         anchors.fill: parent
@@ -95,7 +99,7 @@ MouseArea {
             value: row.ctx.used_percentage ?? 0
             fillColor: row.activity === "working" ? Kirigami.Theme.highlightColor
                      : row.activity === "needs_input" ? Qt.rgba(row.amber.r, row.amber.g, row.amber.b, row.seen ? 0.45 : 1)
-                     : row.activity === "ready" ? Qt.darker(Kirigami.Theme.positiveTextColor, 1.2)
+                     : row.activity === "ready" ? Qt.rgba(row.green.r, row.green.g, row.green.b, row.seen ? 0.45 : 1)
                      : row.activity === "closed" ? Qt.rgba(row.textColor.r, row.textColor.g, row.textColor.b, 0.35)
                      : Kirigami.Theme.highlightColor
         }

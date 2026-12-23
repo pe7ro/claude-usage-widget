@@ -27,7 +27,9 @@ MouseArea {
     property real warnAt: 70
     property real criticalAt: 90
     property bool dotEnabled: false  // the setting: room for the badge is kept even while it's hidden
-    property int needsYou: 0  // sessions waiting for the user, less those marked seen
+    // Sessions that need the user, and finished ones; both less those marked seen.
+    property int needsYou: 0
+    property int finished: 0
     signal activated()
 
     readonly property bool vertical: Plasmoid.formFactor === PlasmaCore.Types.Vertical
@@ -44,7 +46,10 @@ MouseArea {
     // In a horizontal panel the badge gets a strip of its own, so it never covers "100%". Only
     // "9+" is wider, and reaches into the text's margin.
     readonly property int dotRoom: dotEnabled && !vertical ? badgeSize : 0
-    readonly property color badgeColor: Kirigami.Theme.neutralTextColor
+    // One badge: the finished sessions show only while none needs the user.
+    readonly property int badgeCount: needsYou > 0 ? needsYou : finished
+    readonly property color badgeColor: needsYou > 0 ? Kirigami.Theme.neutralTextColor
+                                                     : Qt.darker(Kirigami.Theme.positiveTextColor, 1.2)
 
     // As wide as the widest text it will ever show, so the panel doesn't shift as digits change.
     readonly property real contentWidth: Math.ceil(Math.max(topWidest.width, bottomWidest.width,
@@ -67,9 +72,10 @@ MouseArea {
                compact.windowTag === "7d" || compact.windowTag === "Fable" ? "6d 23h" : "4h 59m"].filter(t => t !== "").join(" · ")
     }
 
-    // While sessions need you: a badge with how many, in the top-right corner.
+    // A badge in the top-right corner: how many sessions need you (amber), or else how many are
+    // finished (the green of their bars in the popup).
     Rectangle {
-        visible: compact.dotEnabled && compact.needsYou > 0
+        visible: compact.dotEnabled && compact.badgeCount > 0
         height: compact.badgeSize
         width: Math.max(height, badgeText.implicitWidth + Math.round(height * 0.4))
         radius: height / 2
@@ -81,11 +87,11 @@ MouseArea {
         Text {
             id: badgeText
             anchors.centerIn: parent
-            text: Fmt.badgeText(compact.needsYou)
+            text: Fmt.badgeText(compact.badgeCount)
             font.pixelSize: Math.round(compact.badgeSize * 0.72)
             font.bold: true
             font.features: ({ "tnum": 1 })
-            // Whichever of black and white stands out on the color scheme's amber.
+            // Whichever of black and white stands out on the color scheme's amber or green.
             color: 0.299 * compact.badgeColor.r + 0.587 * compact.badgeColor.g + 0.114 * compact.badgeColor.b > 0.5
                    ? "black" : "white"
         }

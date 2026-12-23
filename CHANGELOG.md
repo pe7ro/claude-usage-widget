@@ -3,6 +3,18 @@
 The version is the Plasma widget's (`plasmoid/package/metadata.json`). It also covers the
 `claude-usage` and `codex-usage` commands and the Windows tray.
 
+## 0.8.0 (2026-12-24)
+
+Plasma widget only; the commands and the Windows tray are unchanged.
+
+- **A green badge for finished sessions.** While no session needs you, the panel badge turns green
+  and counts the sessions that have answered and are ready for your next prompt. A session that
+  needs you comes first: the badge is then amber and counts only those. A session that never got
+  a prompt, as after `/clear`, doesn't count. The tooltip names the finished sessions too.
+- Click a finished session in the popup to mark it seen, like one that needs you. It counts again
+  after its next response.
+- The setting for the panel badge covers both colors.
+
 ## 0.7.0 (2026-11-29)
 
 - **The 5-hour and 7-day limits stay current while only headless sessions run.** The report took
