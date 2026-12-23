@@ -5,8 +5,8 @@ Open ideas and known gaps, roughly in order of how much they matter.
 ## Check Codex widgets on desktops
 
 Check the Codex parts on real desktops: the popup and the panel on Plasma 6 (a vertical panel
-too), and the tray icon and menu on Windows, where the tray's Codex parts haven't run at all, not
-even with `-Print`. On Windows, also check that the helper finds an npm-installed `codex.cmd`.
+too), and the tray icon and menu on Windows, where only `-Print` has run. On Windows, also check
+that the helper finds an npm-installed `codex.cmd`.
 Also never seen: what the app-server answers a signed-out account. The helper assumes an error,
 and reads any error but an unknown method as "sign-in required".
 
@@ -21,7 +21,7 @@ and reads any error but an unknown method as "sign-in required".
   `control_response` with an error).
 - **The widget's rows for other models than Fable** (a `Repeater` over `model_limits`) have
   never had data, and can't be picked for the panel.
-- **The Windows tray** shows the Fable line in the menu only; it has not run, not even `-Print`.
+- **The Windows tray** shows the Fable line in the menu only; the `-Print` tests don't cover it.
 - **The Plasma row has only been rendered offscreen** (`FullView.qml` in a PySide6 `QQuickView`, with a live
   report and with a made-up stale one). Not seen: the row in the real panel's popup, a click on it, the panel
   showing `Fable`, and the settings dialog with `panelLimit` set to `fable`.
@@ -52,7 +52,7 @@ and reads any error but an unknown method as "sign-in required".
   Codex, and always the 5-hour window. Like the Plasma popup, clicking a limit in the menu
   could pick it, any window included. The tray's "Show Claude Code" toggle could also become
   the widget's three choices (off, plan limits, plan limits and sessions). Neither has been
-  built, because there's no PowerShell here to run it, not even `-Print`.
+  built: the tests can only run `-Print`, not the menu.
 
 ## Spend limit in dollars
 
@@ -110,7 +110,7 @@ Tests: each case with a temp state dir, like the existing `test_listing_and_prun
 
 - A screenshot of the panel.
 - A name that doesn't read as an official Anthropic product.
-- Run the tray on real Windows (so far only `-Print` in PowerShell 7 on Linux).
+- Run the tray icon and its menu on Windows (so far only `-Print`).
 - Check in a real panel: the dot, the settings dialog, and whether the popup keeps to its
   content height (`Layout.maximumHeight`; plasmawindowed ignores it). Also check that pressing
   OK or Apply in the settings dialog doesn't undo a limit picked in the popup while the dialog

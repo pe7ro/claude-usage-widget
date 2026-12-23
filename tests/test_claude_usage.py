@@ -66,6 +66,10 @@ def run_main(argv, stdin_text, stdin_encoding="utf-8"):
 
 
 class Base(unittest.TestCase):
+    def assertMode(self, path, mode):
+        if not cu.ON_WINDOWS:  # it has no such file modes
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), mode)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
@@ -85,7 +89,7 @@ class Writing(Base):
     def test_snapshot_is_stored_privately(self):
         path = cu.record_status(FULL, NOW)
         self.assertEqual(path.name, FULL["session_id"] + ".json")
-        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertMode(path, 0o600)
         rec = json.loads(path.read_text())
         self.assertEqual(rec["status"], FULL)
         self.assertEqual(rec["response_at"], NOW)
@@ -319,7 +323,7 @@ class PlanUsage(Base):
         self.assertEqual(report["model_limits"], [fable])
         self.assertIn("Fable    2%", cu.report_text(report))
         self.assertIn("1 of its 50 points of the 7-day limit", cu.report_text(report))
-        self.assertEqual(stat.S_IMODE(cu.plan_usage_path().stat().st_mode), 0o600)
+        self.assertMode(cu.plan_usage_path(), 0o600)
         # a report that doesn't ask shows the stored reading
         self.assertEqual(cu.build_report(NOW + 60)["limits"]["fable"], fable)
         # and a window that has reset since reads expired
@@ -525,7 +529,7 @@ class Log(Base):
         self.assertEqual(first["model"], FULL["model"]["id"])
         self.assertEqual(first["limits"]["five_hour"], {"used_percentage": 34.4, "resets_at": FIVE_RESET})
         self.assertNotIn(FULL["cwd"], cu.log_path().read_text())
-        self.assertEqual(stat.S_IMODE(cu.log_path().stat().st_mode), 0o600)
+        self.assertMode(cu.log_path(), 0o600)
 
     def test_usage_readings_are_logged(self):
         run_main(["log", "on"], "")
@@ -552,6 +556,9 @@ class Live(Base):
         path = Path(self.tmp.name) / "claude"
         path.write_text(f"#!{sys.executable}\nimport sys\n{body}\n")
         path.chmod(0o755)
+        if cu.ON_WINDOWS:  # no shebang lines: a batch file, like the claude.cmd npm installs
+            script, path = path, path.with_suffix(".cmd")
+            path.write_text(f'@"{sys.executable}" "{script}" %*\n')
         os.environ["CLAUDE_USAGE_CLAUDE"] = str(path)  # setUp's patch.dict puts the old value back
 
     def test_agent_view(self):
@@ -669,7 +676,7 @@ class Live(Base):
         self.assertIn("can't run", error)
 
     def test_fetch_agents_gives_up_on_a_hanging_command(self):
-        self.fake_claude("import time; time.sleep(30)")
+        self.fake_claude("import time; time.sleep(5)")
         with mock.patch.object(cu, "AGENTS_TIMEOUT", 0.5):
             entries, error = cu.fetch_agents()
         self.assertIsNone(entries)
@@ -681,9 +688,10 @@ class Live(Base):
         with mock.patch.object(cu.shutil, "which", return_value=None), \
                 mock.patch.object(cu.Path, "home", return_value=home):
             self.assertEqual(cu.fetch_agents(), (None, "the claude command was not found"))
-            (home / ".local" / "bin").mkdir(parents=True)
-            (home / ".local" / "bin" / "claude").touch()
-            self.assertEqual(cu.claude_command(), str(home / ".local" / "bin" / "claude"))
+            installed = home / ".local" / "bin" / ("claude.exe" if cu.ON_WINDOWS else "claude")
+            installed.parent.mkdir(parents=True)
+            installed.touch()
+            self.assertEqual(cu.claude_command(), str(installed))
 
 
 class Settings(Base):
@@ -714,17 +722,19 @@ class Settings(Base):
         cu.claude_settings_path().chmod(0o644)
         with redirect_stdout(io.StringIO()):
             cu.configure("/x/claude-usage")
-        self.assertEqual(stat.S_IMODE(cu.claude_settings_path().stat().st_mode), 0o644)
+        self.assertMode(cu.claude_settings_path(), 0o644)
 
     def test_settings_write_without_fchmod(self):  # Windows before Python 3.13
         self.write_settings({"model": "opus[1m]"})
-        fchmod = os.fchmod
-        del os.fchmod
+        fchmod = getattr(os, "fchmod", None)
+        if fchmod:
+            del os.fchmod
         try:
             with redirect_stdout(io.StringIO()):
                 self.assertEqual(cu.configure("/x/claude-usage"), 0)
         finally:
-            os.fchmod = fchmod
+            if fchmod:
+                os.fchmod = fchmod
         self.assertEqual(self.settings()["statusLine"]["command"], "/x/claude-usage statusline")
 
     def test_foreign_status_line_is_left_alone(self):
@@ -748,6 +758,7 @@ class Settings(Base):
         self.assertEqual(self.settings(), {"hooks": {"SessionEnd": [
             {"matcher": "", "hooks": [{"type": "command", "command": "other-tool end"}]}]}})
 
+    @unittest.skipIf(cu.ON_WINDOWS, "install.sh is for Linux and macOS")
     def test_commands_run_from_a_home_with_a_space(self):
         home = Path(self.tmp.name) / "John Smith"
         installed = home / ".local" / "bin" / "claude-usage"

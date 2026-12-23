@@ -10,7 +10,8 @@ Reads `claude_usage.py report --json` and, when installed, `codex_usage.py repor
 Claude is polled every PollSeconds; Codex about every two minutes. Windows PowerShell 5.1 or
 later, no modules.
 
-Not yet tested on Windows. -Print runs everything except the tray icon, and works anywhere.
+The tray icon itself is not yet tested on Windows. -Print runs everything except it, and works
+anywhere.
 
 .EXAMPLE
 powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File claude-usage-tray.ps1

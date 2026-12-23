@@ -1,5 +1,7 @@
 # Claude Usage
 
+[![Tests](https://github.com/pe7ro/claude-usage-widget/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/pe7ro/claude-usage-widget/actions/workflows/tests.yml)
+
 Your Claude Code and optional Codex plan limits (5-hour and weekly), every Claude Code session's
 free context, and whether each session is working, needs you or is ready for your next prompt,
 visible outside the session: in a terminal, to another Claude session that paces its work by
@@ -139,7 +141,7 @@ py "$env:LOCALAPPDATA\claude-usage\claude_usage.py"            # the report
 `py "C:/Users/you/AppData/Local/claude-usage/claude_usage.py"`: forward slashes and a bare
 launcher, so that it runs whether Claude Code goes through Git Bash or PowerShell. The session
 files live in `%LOCALAPPDATA%\claude-usage\sessions`. `unconfigure` removes the entries again.
-The Windows code paths are covered by the tests on Linux, but haven't run on Windows yet.
+The tests run on Windows too, but the steps above haven't been tried there with Claude Code yet.
 
 ### Use
 
@@ -305,11 +307,10 @@ Options: `-Script` (default `%LOCALAPPDATA%\claude-usage\claude_usage.py`), `-Py
 `py`, else `python`), `-PollSeconds` (30), `-CodexScript` (default
 `%LOCALAPPDATA%\claude-usage\codex_usage.py`).
 
-It has only run on Linux, in PowerShell 7 with `-Print`. That checks the parsing, the error
-messages and every piece of text; the tray icon itself has not run on Windows yet, and the Codex
-parts haven't run even with `-Print`. It doesn't
-show the session states (working, needs you, ready) yet. A session closed without `SessionEnd`
-shows as `ended`, without a time.
+The tests run it with `-Print` on Windows, in PowerShell 5.1 and 7, for Claude and Codex. That
+checks the parsing, the error messages and the text; the tray icon and its menu themselves have
+not run on Windows yet. It doesn't show the session states (working, needs you, ready) yet. A
+session closed without `SessionEnd` shows as `ended`, without a time.
 
 The same report could drive a macOS menu bar item (SwiftBar and xbar show a script's output) or
 GNOME's Argos extension. Neither is built.
@@ -357,7 +358,8 @@ GNOME's Argos extension. Neither is built.
 ## Develop
 
 ```bash
-python3 -m unittest discover -s tests   # the Python side, against temp dirs only
+python3 -m unittest discover -s tests   # the commands, against temp dirs only, and the tray's text where there is a PowerShell
+node --test tests/format.test.js        # the widget's display text
 bash codex-usage/install.sh && codex-usage report --json   # optional Codex limits
 codex app-server generate-ts --out /tmp/codex-protocol      # the protocol codex_usage.py speaks
 plasmoid/install.sh && plasmawindowed io.github.pe7ro.claudeusage
@@ -381,7 +383,8 @@ plasmoid/package/contents/ui/Bar.qml          the bars, drawn so their color can
 plasmoid/package/contents/ui/configGeneral.qml  the settings page
 plasmoid/package/contents/ui/format.js        every piece of display text
 windows/claude-usage-tray.ps1                 Windows tray icon; -Print for a text dump
-tests/                                        unittest + status line fixtures
+tests/                                        unittest and node tests, status line fixtures
+.github/workflows/tests.yml                   runs them on Linux and Windows
 CHANGELOG.md                                  what changed in each version
 docs/                                         README images
 ```

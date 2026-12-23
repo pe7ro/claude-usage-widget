@@ -1,0 +1,62 @@
+name: Tests
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  python:
+    # The commands and the tray's text; the runners bring PowerShell, 5.1 too on Windows.
+    name: ${{ matrix.os }}, Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest supported Python and the newest.
+        include:
+          - { os: ubuntu-24.04, python: "3.10" }
+          - { os: ubuntu-26.04, python: "3.15" }
+          - { os: windows-2025, python: "3.10" }
+          - { os: windows-2025, python: "3.15" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Tests
+        run: python -m unittest discover -s tests -v
+
+  widget:
+    name: Plasma widget and installers
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Display text
+        run: node --test tests/format.test.js
+      - name: QML syntax
+        # The runner has no Plasma, so qmllint warns about every import and type. Only a syntax
+        # error makes it fail, and only then is its output of use.
+        run: |
+          python -m pip install -q pyside6-essentials
+          pyside6-qmllint plasmoid/package/contents/*/*.qml > qmllint.txt 2>&1 ||
+            { grep -A3 '\[syntax' qmllint.txt || cat qmllint.txt; exit 1; }
+      - name: Shell scripts
+        run: shellcheck */*.sh
