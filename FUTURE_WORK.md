@@ -111,13 +111,14 @@ Tests: each case with a temp state dir, like the existing `test_listing_and_prun
 - A screenshot of the panel.
 - A name that doesn't read as an official Anthropic product.
 - Run the tray icon and its menu on Windows (so far only `-Print`).
-- Check in a real panel: the dot, the settings dialog, and whether the popup keeps to its
-  content height (`Layout.maximumHeight`; plasmawindowed ignores it). Also check that pressing
-  OK or Apply in the settings dialog doesn't undo a limit picked in the popup while the dialog
-  was open. The page declares `cfg_panelSource` and `cfg_panelLimit` only so Plasma has
-  somewhere to put them; if Plasma writes them back, drop them from the page. Picking a limit
-  has run only offscreen (simulated clicks, and `pickPanel` called in plasmawindowed). The hover
-  highlight has never been seen.
+- Check in a real panel: the badge, in green for finished sessions too, and that a click on such
+  a session's row takes it out of the count (both seen only offscreen); the settings dialog; and
+  whether the popup keeps to its content height (`Layout.maximumHeight`; plasmawindowed ignores
+  it). Also check that pressing OK or Apply in the settings dialog doesn't undo a limit picked
+  in the popup while the dialog was open. The page declares `cfg_panelSource` and
+  `cfg_panelLimit` only so Plasma has somewhere to put them; if Plasma writes them back, drop
+  them from the page. Picking a limit has run only offscreen (simulated clicks, and `pickPanel`
+  called in plasmawindowed). The hover highlight has never been seen.
 
 ## Other
 
