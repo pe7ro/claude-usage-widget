@@ -30,75 +30,20 @@ check availability. `CODEX_USAGE_CODEX` can name a Codex executable outside PATH
 To remove the helper on Linux or macOS, run `bash codex-usage/uninstall.sh`. On Windows, remove
 the copied `codex_usage.py` file. Neither action signs out of Codex or removes the widgets.
 
-The helper starts `codex app-server` on local stdio for each read, completes its handshake,
-asks for `account/rateLimits/read`, and exits. It never starts a model turn, reads auth files,
-or prints credentials. Its JSON report is separate from `claude-usage report --json`: version 1
-contains `available`, `status`, `error`, and `limits.five_hour` / `limits.seven_day`. Each available
-window has `used_percentage`, `resets_at`, `as_of`, and `expired`. A missing window is `null`.
-The [Codex app-server protocol](https://learn.chatgpt.com/docs/app-server) is experimental, so
-an updated CLI may require a helper update.
+The helper asks the local `codex app-server` once per reading and exits. It never starts a model
+turn, reads auth files or prints credentials ([more](https://github.com/pe7ro/claude-usage-widget/wiki/How-it-works#codex-limits)).
 
 ## How it gets the numbers
 
-There is no documented way to read Claude plan usage from outside a Claude Code session: no
-CLI command, nothing in `claude -p --output-format json`, and the transcript files are an
-internal format. The one documented source is the JSON Claude Code pipes into its
-**status line command** after each response
-([docs](https://code.claude.com/docs/en/statusline)): `context_window.*`, for claude.ai
-Pro/Max logins `rate_limits.five_hour` / `seven_day`, and behind a Claude apps gateway that sets
-one, `rate_limits.spend_limit` (each with `used_percentage`, `resets_at`). The status line runs
-locally and spends no tokens.
+Claude Code hands its **status line command** a JSON snapshot after each response, with the
+session's context and the plan limits. `claude-usage` is that command: it keeps the newest
+snapshot of every session in a file, and `claude-usage report` puts them together. The report
+also asks Claude Code which sessions are open and, at most every 5 minutes, for the limits the
+status line doesn't have, such as Fable's weekly one. No model is called, no tokens are spent and
+no credentials file is read.
 
-```
-Claude Code session ─┐  status line command, after every response
-Claude Code session ─┼─> claude-usage statusline ──> ~/.local/state/claude-usage/sessions/<id>.json
-Claude Code session ─┘  SessionEnd hook ─> claude-usage session-end  (marks the file ended)
-
-terminal, Claude session, script ───────────> claude-usage report [--json]
-                                              ├─ reads the session files
-                                              └─ asks claude agents --json which sessions are open
-Plasma widget ── every 30 s ──> claude-usage report --json ──> panel text + popup
-Windows tray  ── every 30 s ──> claude_usage.py report --json ──> icon + menu
-```
-
-**The weekly limit of one model** (Fable's, on plans that have one) is not in the status line.
-Claude Code's `/usage` screen shows it, and a headless Claude Code hands out the same data as
-JSON: `report` starts `claude -p` with one `get_usage` control request, at most every 5 minutes
-(it takes about 1.5 s and 270 MB), and keeps the answer in `plan-usage.json` beside the session
-files. No model is called, nothing is added to the transcripts and no credentials file is read.
-Claude Code marks that answer's shape experimental, so a later version may change it: the
-report then says the per-model limits are unavailable and keeps the rest. Seen on 2.1.325.
-`report --no-fetch` shows the stored reading and never starts Claude Code; `report --fresh` asks
-unless Claude Code was asked in the last minute, for a script about to start something costly.
-
-The plan limits are account-wide, and each session only reports them as of its own last
-response. So the report takes the window with the latest `resets_at`, and within it the newest
-reading. That reading is timed by the response it came from, not by when the status line last
-ran, so a session whose status line re-runs without a new response can't roll the number back.
-(The status line also re-runs when a prompt cache expires or a window resets.) Readings taken
-within 5 minutes of the newest are compared by value and the highest wins, because parallel
-sessions report in the order their responses end. Newest rather than highest matters after a
-usage reset: usage drops to 0 but `resets_at` stays the same. So a newest reading 20 or more
-points below the highest counts as a reset and wins at once. A smaller drop shows up once the
-higher reading is 5 minutes old. Claude Code drops a window from
-its JSON once `resets_at` passes; the last reading is kept so the report can say "reset at
-12:00" rather than "no data".
-
-The `get_usage` answer has the 5-hour and 7-day figures too, and the report counts it as one
-more reading, timed by when Claude Code was asked. Headless sessions (`claude -p`) run no status
-line, so while only they run, that answer is the only new reading. It knows the account as of
-when it was asked: a status line reading of a window that had reset by then gives way to it, also
-when the answer names no window (none is open: `0%` with no reset time).
-
-Which sessions are still open, and what each is doing, comes from `claude agents --json`. The
-[docs](https://code.claude.com/docs/en/agent-view) call it the supported way to read session
-state from outside Claude Code. It lists every session whose process is alive, interactive and
-background, with the same session id as the status line. Each one is *working*, *waiting* for
-you (a permission prompt, a question) or *idle*, ready for your next prompt. The report runs it
-each time, about 0.2 s, and it doesn't start Claude Code's background-session service. A
-session file whose session isn't listed is *closed*, even when no `SessionEnd` came, as when a
-terminal is closed. Background shells, monitors and subagents count as working: a session
-whose turn has ended reads *working* until they finish.
+[How it works](https://github.com/pe7ro/claude-usage-widget/wiki/How-it-works) has the details: which reading counts when several sessions
+report, and what happens after a reset.
 
 ## Part 1: the `claude-usage` command
 
@@ -165,48 +110,11 @@ The status line itself prints nothing into Claude Code. With `statusline --print
 `statusLine.command`, Claude Code shows `ctx 812k free (81%) · 5h 34% → 16:40 · 7d 12%` there.
 
 `claude-usage report --json` gives the same as JSON. It is what the widgets read, and anything
-else may read it too:
+else may read it too: [every field](https://github.com/pe7ro/claude-usage-widget/wiki/JSON-report). `report --fresh` asks Claude Code for new
+figures, `report --no-fetch` never does.
 
-| Field | |
-|---|---|
-| `version` | `1`, raised only for an incompatible change |
-| `generated_at` | epoch seconds, like every time below |
-| `limits.five_hour`, `.seven_day`, `.spend_limit` | `null` before the first reading, else: |
-| &nbsp;&nbsp;`used_percentage` | 0–100 |
-| &nbsp;&nbsp;`resets_at` | when the window resets, or `null` |
-| &nbsp;&nbsp;`as_of` | when the response this reading came from ended, or when Claude Code was asked |
-| &nbsp;&nbsp;`expired` | `resets_at` has passed: usage since then is unknown until the next reading |
-| &nbsp;&nbsp;`session_id` | the session that reported it, `null` for Claude Code's `get_usage` answer |
-| &nbsp;&nbsp;`source` | `statusline` (a session's response) or `usage` (the `get_usage` answer) |
-| `limits.fable` | the weekly limit of the Fable models, `null` when the account has none or it hasn't been read. Fields as above without `session_id`, and: |
-| &nbsp;&nbsp;`as_of` | when Claude Code was asked |
-| &nbsp;&nbsp;`stale` | the last attempt to ask failed; the figure is the one from `as_of` |
-| &nbsp;&nbsp;`weekly_used`, `weekly_allowance` | this limit in points of the 7-day one: how many it has used and may use (`1` and `50`), or `null` |
-| &nbsp;&nbsp;`display_name`, `source` | Claude Code's label for the model (`Fable`); `usage` |
-| `model_limits[]` | every per-model weekly limit Claude Code lists, in the form of `limits.fable` (which is the one named Fable) |
-| `plan_usage` | `available`: whether the account has plan limits (`null` before the first answer); `error`: why the last attempt to ask failed, or `null` |
-| `live` | `available`: whether `claude agents --json` answered; `error`: why not, or `null` |
-| `sessions[]` | open sessions, sessions with a response in the last 24 hours, and ended ones for 6 hours after their end (or after their last response, when the end time is unknown). Those that need you come first, then active, idle, ended. Fields: `session_id`, `title`, `model`, `model_short`, `project_dir`, `cwd`, `cwd_display`, `context` (`size`, `used_percentage`, `remaining_percentage`, `free_tokens`, each `null` until measured), `cost_usd` (API-equivalent), `state` (`active`, `idle` after 30 min without a response, `ended`), `last_response_at`, `ended_at`, `end_reason`, `claude_version`, plus the fields below |
-| &nbsp;&nbsp;`live` | `true` while Claude Code lists the session as open, `false` once it doesn't (then `state` is `ended`, with `ended_at` `null` unless `SessionEnd` ran), `null` without the list |
-| &nbsp;&nbsp;`activity` | `working`, `needs_input` or `ready` while open, else `null` |
-| &nbsp;&nbsp;`waiting_for` | with `needs_input`: what it waits for, as Claude Code says it (`permission prompt`, `input needed`, `sandbox request`, `worker request`, `dialog open`), `failed` for a failed background task, else `null` |
-| &nbsp;&nbsp;`kind` | `interactive` or `background`, `null` when not listed |
-
-The JSON is ASCII: other characters come `\u`-escaped.
-
-### Keep every reading
-
-The session files hold only each session's newest reading. `claude-usage log on` also appends
-every reading to `readings.jsonl` in the state folder (`claude-usage log` prints the path and
-whether it's on; `log off` stops it and keeps the file):
-
-- one line when a session gets a response: `t`, `source: "statusline"`,
-  `session`, `model`, `effort`, the session's `cost_usd`, `input_tokens` and `output_tokens`
-  so far, and `limits` (each window's `used_percentage` and `resets_at`);
-- one line each time Claude Code is asked for the per-model limits: `t`, `source: "usage"`,
-  `limits` (the 5-hour and 7-day figures of that answer) and `models`.
-
-No folder, title or prompt is written. The file is never pruned: about 150 bytes a line.
+The report uses each session's newest reading only. `claude-usage log on` keeps every reading in
+a file as well: [Readings log](https://github.com/pe7ro/claude-usage-widget/wiki/Readings-log).
 
 ### Let Claude sessions watch the limits
 
@@ -284,76 +192,26 @@ optional helper is installed and signed in.
 
 ## Windows tray icon (untested)
 
-`windows/claude-usage-tray.ps1` shows the selected service's 5-hour percentage as a coloured icon
-in the notification area: blue, amber from 70 %, red from 90 %, `—` once the window has reset or
-before the first reading, `!` on a Claude error. Claude uses a square; Codex uses a circle. The
-tooltip names the selected service. A left or right click opens a menu with labeled limits from
-both services (Claude's weekly Fable limit among them) and the Claude sessions; hovering a session shows its folder and cost. The menu can
-enable either service, select and save the icon source, and test availability. Codex refreshes
-about every 2 minutes. A failed refresh shows the last Codex reading as stale with a gray icon.
-It runs in Windows PowerShell 5.1, which comes with Windows 10 and 11, and needs nothing beyond
-part 1.
+`windows/claude-usage-tray.ps1` shows the 5-hour percentage of Claude Code or Codex as a coloured
+icon in the notification area; its menu has the other limits and the Claude sessions. It runs in
+Windows PowerShell 5.1, which comes with Windows 10 and 11, and needs nothing beyond part 1. The
+tests check its text on Windows, but the icon and its menu haven't run there yet.
 
 ```powershell
 # a quick check: prints what the icon, tooltip and menu would show
 powershell -NoProfile -ExecutionPolicy Bypass -File windows\claude-usage-tray.ps1 -Print
 ```
 
-To start it at login, put a shortcut in the Startup folder (Win+R, `shell:startup`) with the
-target `powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File
-"C:\path\to\claude-usage-tray.ps1"`. Windows 11 puts new tray icons in the overflow: drag it onto
-the taskbar, or turn it on under Settings > Personalization > Taskbar > Other system tray icons.
-Options: `-Script` (default `%LOCALAPPDATA%\claude-usage\claude_usage.py`), `-Python` (default
-`py`, else `python`), `-PollSeconds` (30), `-CodexScript` (default
-`%LOCALAPPDATA%\claude-usage\codex_usage.py`).
-
-The tests run it with `-Print` on Windows, in PowerShell 5.1 and 7, for Claude and Codex. That
-checks the parsing, the error messages and the text; the tray icon and its menu themselves have
-not run on Windows yet. It doesn't show the session states (working, needs you, ready) yet. A
-session closed without `SessionEnd` shows as `ended`, without a time.
-
-The same report could drive a macOS menu bar item (SwiftBar and xbar show a script's output) or
-GNOME's Argos extension. Neither is built.
+[Windows tray](https://github.com/pe7ro/claude-usage-widget/wiki/Windows-tray) says how to start it at login, and lists its options.
 
 ## Good to know
 
-- **The figures update when a Claude Code session gets a response, or when the report asks
-  Claude Code** (at most every 5 minutes, and only while something asks for a report: a widget,
-  or `claude-usage` in a terminal or a script). Otherwise the report shows the last reading and
-  says when it was taken ("as of 10:07").
-- **Usage outside Claude Code may not show up until later.** Chats in claude.ai web or the desktop
-  app likely count against the same plan limit (not confirmed from the Claude Code docs). If so,
-  the report only sees them at the next Claude Code response.
-- **The Fable limit is up to 5 minutes old**, and is read only while something asks for a
-  report: a widget, or `claude-usage` in a terminal.
-- **A usage reset shows up with the next reading after it** (a response, or the next answer to
-  `get_usage`), like any other change to the limits. A drop of less than 20 points waits until the last higher reading is 5 minutes
-  old, as described above.
-- **A status line hides the footer's keyboard hints** (`esc to interrupt`, `? for shortcuts`).
-  This happens even though this one prints nothing.
-- "Free context" is the whole window. Auto-compact starts before it reaches 0.
-- Observed on Claude Code 2.1.281, not documented: the status line also runs for background
-  (daemon) sessions, and a changed `statusLine.command` makes every open session run it at once.
-  Undocumented: whether `SessionEnd` fires on Ctrl+C or when the terminal is closed. It doesn't
-  matter while `claude agents --json` works, since a session missing from it counts as closed
-  (after a minute's grace: a new session may not be listed yet). Without it, a session that
-  never reports its end turns *idle* after 30 min without a response and leaves the list after
-  24 h.
-- **The session states need `claude agents --json`.** The report runs `claude` from the PATH,
-  or from `~/.local/bin`, where the native installer puts it. `CLAUDE_USAGE_CLAUDE` names
-  another command. With agent view turned off (`disableAgentView`,
-  `CLAUDE_CODE_DISABLE_AGENT_VIEW`), Claude Code refuses to list sessions. The widget then says
-  "Session states unavailable" and falls back to active / idle.
-- A finished background session reads *ready* until Claude Code's supervisor stops its process,
-  about an hour after it was last attached, and *closed* after that.
-- Claude Code lists a background session that is waiting for its first prompt, as one is right
-  after `/clear`, as *blocked*. Until that first prompt, the report shows it as *ready*. It
-  shows it as *needs you* only when a prompt or dialog is actually open.
-- A session seen for the first time takes its last-activity time from the modification time of
-  its transcript file (`transcript_path` in the status line JSON). Only the time is read, never
-  the contents.
-- Session files are `0600`, hold the full status line JSON (paths, model, cost), and are deleted
-  8 days after their last update.
+- The figures are as of the last reading, and say when that was ("as of 10:07"). Usage outside
+  Claude Code may show up later.
+- A status line hides the footer's keyboard hints (`esc to interrupt`, `? for shortcuts`), even
+  though this one prints nothing.
+- More on when the figures update, and on what can look wrong but isn't:
+  [Good to know](https://github.com/pe7ro/claude-usage-widget/wiki/Good-to-know).
 
 ## Develop
 
@@ -388,6 +246,9 @@ tests/                                        unittest and node tests, status li
 CHANGELOG.md                                  what changed in each version
 docs/                                         README images
 ```
+
+The [wiki](https://github.com/pe7ro/claude-usage-widget/wiki) has the details this page leaves out. A change to
+how the figures are read, to the JSON report or to the tray's options needs an edit there too.
 
 Before publishing: a screenshot of the panel, and a name that doesn't read as an official
 Anthropic product. (`docs/popup.png` shows made-up sessions.) More in
